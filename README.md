@@ -10,8 +10,19 @@ at the chosen point and save it back as `.docx` (opens in Word), without needing
 - `src/features/document-viewer`: opens the `.docx` and renders it in a WebView with
   [docx-preview](https://github.com/VolodymyrBaydalka/docxjs) (offline). A preview copy gets one bookmark per block,
   so a tap is mapped back to the block index.
-- `src/features/insert-content`: insert panel (before/after, text, gallery/camera image).
+- `src/features/insert-content`: insert panel (before/after, text, gallery/camera image) and undo history
+  (last 20 insertions, in memory, cleared when switching documents).
 - `src/features/save-share`: "Save as" into a folder chosen by the user and share (Word, Drive, WhatsApp...).
+- `src/features/document-library`: uploaded documents are stored inside the app (`<documents>/notting-library`,
+  one `<id>.docx` per document plus an `index.json`), listed on the home screen and in the "Documents" modal of the
+  editor. "Save" overwrites the stored copy; switching or closing a document with unsaved changes asks to save,
+  discard or cancel.
+- Recovery copy: Android may kill the app while it is in the background, so when the app leaves the screen with unsaved
+  changes they are written to `<id>-recovery.docx` (one per document, the most recent wins) without touching the saved
+  version. After a restart the copy is shown in yellow under its document ("Unsaved copy, created when the app was
+  closed") next to the previous version date; it can be opened, saved over the previous version (asks first) or
+  discarded. Copies written while the app is still alive are removed when the user saves or discards normally.
+  Status colors: green = saved, yellow = warning/unsaved, red = delete/discard.
 
 Android does not allow overwriting the original file returned by the document picker, so the edited document is saved
 as a copy named `<original> (Notting).docx`.
