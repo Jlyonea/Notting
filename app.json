@@ -1,0 +1,22 @@
+{
+  "expo": {
+    "name": "Notting",
+    "slug": "notting",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "android": {
+      "package": "com.jlyonea.notting",
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "O Notting precisa acessar suas fotos para inserir imagens no documento.",
+          "cameraPermission": "O Notting precisa da câmera para inserir fotos no documento."
+        }
+      ]
+    ]
+  }
+}
