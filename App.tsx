@@ -1,5 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   AppState,
@@ -10,22 +10,26 @@ import {
   View,
 } from 'react-native';
 import type { AppStateStatus } from 'react-native';
+import { releaseCapture } from 'react-native-view-shot';
 
 import {
   addLibraryDocument,
   deleteLibraryDocument,
   discardRecoveryCopy,
   listLibraryDocuments,
+  readDocumentVersion,
   readLibraryDocument,
   readRecoveryCopy,
+  saveDocumentThumbnail,
   saveLibraryDocument,
   saveRecoveryCopy,
+  setDocumentPinned,
 } from './src/features/document-library/documentLibrary';
 import { DocumentLibraryModal } from './src/features/document-library/DocumentLibraryModal';
 import type { DocumentSource } from './src/features/document-library/documentStatus';
 import { getEditorStatusMessages } from './src/features/document-library/documentStatus';
 import { DocumentStatusBanner } from './src/features/document-library/DocumentStatusBanner';
-import type { LibraryDocument } from './src/features/document-library/libraryIndex';
+import type { DocumentVersion, LibraryDocument } from './src/features/document-library/libraryIndex';
 import { findDocumentByName } from './src/features/document-library/libraryIndex';
 import { LibraryScreen } from './src/features/document-library/LibraryScreen';
 import {
@@ -34,21 +38,37 @@ import {
   confirmDeleteDocument,
   confirmDiscardRecovery,
   confirmReplaceWithRecovery,
+  confirmRestoreVersion,
 } from './src/features/document-library/prompts';
-import type { BlockSelection } from './src/features/document-viewer/DocumentViewer';
+import type {
+  BlockSelection,
+  DocumentViewerHandle,
+  SearchResult,
+  ViewerDraft,
+} from './src/features/document-viewer/DocumentViewer';
 import { DocumentViewer } from './src/features/document-viewer/DocumentViewer';
 import { pickDocument } from './src/features/document-viewer/pickDocument';
-import { InsertPanel } from './src/features/insert-content/InsertPanel';
+import { createPdf } from './src/features/export-pdf/createPdf';
+import { askPdfDestination } from './src/features/export-pdf/pdfPrompts';
+import { toPdfFileName } from './src/features/export-pdf/printHtml';
+import { BlockActionPanel } from './src/features/insert-content/BlockActionPanel';
 import type { UndoEntry } from './src/features/insert-content/undoHistory';
 import { popUndoEntry, pushUndoEntry } from './src/features/insert-content/undoHistory';
+import { EditorToolbar } from './src/features/save-share/EditorToolbar';
 import { buildEditedFileName } from './src/features/save-share/fileName';
-import { SaveShareBar } from './src/features/save-share/SaveShareBar';
-import { saveDocumentAs, shareDocument } from './src/features/save-share/saveDocument';
+import { PDF_FORMAT, saveDocumentAs, shareDocument } from './src/features/save-share/saveDocument';
+import { SearchBar } from './src/features/search/SearchBar';
+import { ThemeProvider } from './src/features/settings/ThemeProvider';
+import { VersionsModal } from './src/features/versions/VersionsModal';
+import { deleteBlock, getBlockDetails, replaceParagraphText } from './src/shared/docx/editBlock';
 import type { InsertContent } from './src/shared/docx/insertContent';
 import { insertContent } from './src/shared/docx/insertContent';
 import { createPreviewBase64 } from './src/shared/docx/previewMarkers';
+import { LoadingOverlay } from './src/shared/ui/LoadingOverlay';
+import { useTheme } from './src/shared/ui/themeContext';
 
 const BOTTOM_SAFE_PADDING = 24;
+const EMPTY_SEARCH_RESULT: SearchResult = { total: 0, current: 0 };
 
 function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -62,32 +82,61 @@ interface ActiveDocument {
   openedRecoveryCreatedAt?: number;
 }
 
+/** Shows a message on the loading overlay, or hides it (null) while a prompt is open. */
+type ShowProgress = (message: string | null) => void;
+
 export default function App() {
+  return (
+	<ThemeProvider>
+	  <NottingApp />
+	</ThemeProvider>
+  );
+}
+
+function NottingApp() {
+  const { theme } = useTheme();
+  const viewerRef = useRef<DocumentViewerHandle>(null);
   const [documents, setDocuments] = useState<LibraryDocument[]>([]);
   const [activeDocument, setActiveDocument] = useState<ActiveDocument | null>(null);
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
+  const [redoStack, setRedoStack] = useState<UndoEntry[]>([]);
   const [previewBase64, setPreviewBase64] = useState<string | null>(null);
   const [focusBlockIndex, setFocusBlockIndex] = useState<number | null>(null);
   const [selection, setSelection] = useState<BlockSelection | null>(null);
+  const [draft, setDraft] = useState<ViewerDraft | null>(null);
+  const [searchQuery, setSearchQuery] = useState<string | null>(null);
+  const [searchResult, setSearchResult] = useState<SearchResult>(EMPTY_SEARCH_RESULT);
   const [isLibraryVisible, setIsLibraryVisible] = useState(false);
+  const [isVersionsVisible, setIsVersionsVisible] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
+  const [busyMessage, setBusyMessage] = useState<string | null>(null);
   const [hasSessionRecovery, setHasSessionRecovery] = useState(false);
   // Id of the document whose recovery copy was written in this session (the app went to the background).
   const sessionRecoveryRef = useRef<string | null>(null);
   // Changes the user chose to discard; they stay in state until the next document opens and must not be recovered.
   const discardedDataRef = useRef<Uint8Array | null>(null);
+  // Id of the open document whose thumbnail must be captured once its preview is rendered.
+  const pendingThumbnailRef = useRef<string | null>(null);
 
   // Undo restores older data, so comparing references tells whether the current state is the saved one.
   const hasChanges = activeDocument !== null && activeDocument.data !== activeDocument.savedData;
   const canSave = hasChanges || activeDocument?.source === 'recovery';
 
-  const runTask = async (errorTitle: string, task: () => Promise<void>) => {
+  /**
+   * Runs a task while the screen is blocked. The task decides when to show a progress message.
+   */
+  const runTask = async <T,>(
+	errorTitle: string,
+	task: (showProgress: ShowProgress) => Promise<T>,
+  ): Promise<T | undefined> => {
 	setIsBusy(true);
 	try {
-	  await task();
+	  return await task(setBusyMessage);
 	} catch (error) {
 	  Alert.alert(errorTitle, getErrorMessage(error));
+	  return undefined;
 	} finally {
+	  setBusyMessage(null);
 	  setIsBusy(false);
 	}
   };
@@ -97,15 +146,71 @@ export default function App() {
   };
 
   useEffect(() => {
-	runTask('Não foi possível carregar os documentos', refreshDocuments);
+	runTask('Não foi possível carregar os documentos', async (showProgress) => {
+	  showProgress('Carregando documentos…');
+	  await refreshDocuments();
+	});
   }, []);
+
+  const activeData = activeDocument?.data ?? null;
+  const loadBlockDetails = useCallback(
+	(blockIndex: number) =>
+	  activeData ? getBlockDetails(activeData, blockIndex) : Promise.reject(new Error('No document is open.')),
+	[activeData],
+  );
+
+  const closeSearch = () => {
+	setSearchQuery(null);
+	setSearchResult(EMPTY_SEARCH_RESULT);
+  };
+
+  const updateOpenEntry = (entry: LibraryDocument) =>
+	setActiveDocument((current) => (current && current.entry.id === entry.id ? { ...current, entry } : current));
+
+  /**
+   * Captures the first page of the open preview as the document thumbnail. A failure only keeps the old picture.
+   */
+  const updateThumbnail = async (entry: LibraryDocument): Promise<LibraryDocument> => {
+	const viewer = viewerRef.current;
+	if (!viewer) {
+	  return entry;
+	}
+	try {
+	  const uri = await viewer.captureThumbnail();
+	  try {
+		return await saveDocumentThumbnail(entry, uri);
+	  } finally {
+		releaseCapture(uri);
+	  }
+	} catch (error) {
+	  console.warn('Could not update the document thumbnail.', error);
+	  return entry;
+	}
+  };
+
+  const handleRendered = () => {
+	const entry = activeDocument?.entry;
+	if (!entry || pendingThumbnailRef.current !== entry.id) {
+	  return;
+	}
+	pendingThumbnailRef.current = null;
+	updateThumbnail(entry)
+	  .then(async (updated) => {
+		if (updated !== entry) {
+		  updateOpenEntry(updated);
+		  await refreshDocuments();
+		}
+	  })
+	  .catch((error: unknown) => console.warn('Could not refresh the document list.', error));
+  };
 
   const showDocument = (
 	entry: LibraryDocument,
 	data: Uint8Array,
 	preview: string,
-	source: DocumentSource = 'original',
+	options: { source?: DocumentSource; refreshThumbnail?: boolean } = {},
   ) => {
+	const source = options.source ?? 'original';
 	clearSessionRecovery();
 	discardedDataRef.current = null;
 	setActiveDocument({
@@ -118,19 +223,31 @@ export default function App() {
 	setPreviewBase64(preview);
 	setFocusBlockIndex(null);
 	setSelection(null);
+	setDraft(null);
 	setUndoStack([]);
+	setRedoStack([]);
+	closeSearch();
 	setIsLibraryVisible(false);
+	setIsVersionsVisible(false);
+	// The thumbnail shows the saved version, never an unsaved recovery copy.
+	const needsThumbnail = source === 'original' && (options.refreshThumbnail === true || !entry.thumbnail);
+	pendingThumbnailRef.current = needsThumbnail ? entry.id : null;
   };
 
   const closeDocument = () => {
 	clearSessionRecovery();
 	discardedDataRef.current = null;
+	pendingThumbnailRef.current = null;
 	setActiveDocument(null);
 	setPreviewBase64(null);
 	setFocusBlockIndex(null);
 	setSelection(null);
+	setDraft(null);
 	setUndoStack([]);
+	setRedoStack([]);
+	closeSearch();
 	setIsLibraryVisible(false);
+	setIsVersionsVisible(false);
   };
 
   const clearSessionRecovery = () => {
@@ -156,30 +273,33 @@ export default function App() {
 
   /**
    * Saves the open version over the stored document. Saving a recovery copy replaces the previous version, so it
-   * asks first. Returns false when the user gives up.
+   * asks first. Returns the saved entry, or null when the user gives up.
    */
-  const saveActiveDocument = async (): Promise<boolean> => {
+  const saveActiveDocument = async (showProgress?: ShowProgress): Promise<LibraryDocument | null> => {
 	if (!activeDocument) {
-	  return false;
+	  return null;
 	}
 	const { entry, data, source } = activeDocument;
 	if (source === 'recovery' && !(await confirmReplaceWithRecovery(entry.name, entry.updatedAt))) {
-	  return false;
+	  return null;
 	}
+	showProgress?.('Salvando…');
 	let saved = await saveLibraryDocument(entry, data);
 	if (source === 'recovery' || sessionRecoveryRef.current === entry.id) {
 	  saved = (await discardRecoveryCopy(saved)) ?? saved;
 	}
 	clearSessionRecovery();
+	pendingThumbnailRef.current = null;
+	saved = await updateThumbnail(saved);
 	setActiveDocument({ entry: saved, source: 'original', data, savedData: data });
 	await refreshDocuments();
-	return true;
+	return saved;
   };
 
   /**
    * Asks what to do with unsaved changes. Returns false when the user wants to keep editing.
    */
-  const resolveUnsavedChanges = async (): Promise<boolean> => {
+  const resolveUnsavedChanges = async (showProgress?: ShowProgress): Promise<boolean> => {
 	if (!activeDocument) {
 	  return true;
 	}
@@ -189,7 +309,7 @@ export default function App() {
 		return false;
 	  }
 	  if (choice === 'save') {
-		return saveActiveDocument();
+		return (await saveActiveDocument(showProgress)) !== null;
 	  }
 	  discardedDataRef.current = activeDocument.data;
 	}
@@ -198,23 +318,27 @@ export default function App() {
   };
 
   const handleUpload = () =>
-	runTask('Não foi possível enviar o documento', async () => {
-	  if (!(await resolveUnsavedChanges())) {
+	runTask('Não foi possível enviar o documento', async (showProgress) => {
+	  if (!(await resolveUnsavedChanges(showProgress))) {
 		return;
 	  }
+	  showProgress(null);
 	  const picked = await pickDocument();
 	  if (!picked) {
 		return;
 	  }
+	  showProgress('Abrindo documento…');
 	  const preview = await createPreviewBase64(picked.data);
 
 	  const existing = findDocumentByName(await listLibraryDocuments(), picked.name);
 	  let entry: LibraryDocument;
 	  if (existing) {
+		showProgress(null);
 		const choice = await askDuplicateDocument(existing.name);
 		if (choice === 'cancel') {
 		  return;
 		}
+		showProgress('Abrindo documento…');
 		entry =
 		  choice === 'replace'
 			? await saveLibraryDocument(existing, picked.data)
@@ -224,24 +348,25 @@ export default function App() {
 	  }
 
 	  await refreshDocuments();
-	  showDocument(entry, picked.data, preview);
+	  showDocument(entry, picked.data, preview, { refreshThumbnail: true });
 	});
 
   const openVersion = (entry: LibraryDocument, source: DocumentSource) =>
-	runTask('Não foi possível abrir o documento', async () => {
+	runTask('Não foi possível abrir o documento', async (showProgress) => {
 	  if (activeDocument?.entry.id === entry.id && activeDocument.source === source) {
 		setIsLibraryVisible(false);
 		return;
 	  }
-	  if (!(await resolveUnsavedChanges())) {
+	  if (!(await resolveUnsavedChanges(showProgress))) {
 		return;
 	  }
+	  showProgress('Abrindo documento…');
 	  const current = (await listLibraryDocuments()).find((document) => document.id === entry.id);
 	  if (!current) {
 		throw new Error(`"${entry.name}" is no longer in the document library.`);
 	  }
 	  const data = source === 'recovery' ? await readRecoveryCopy(current) : await readLibraryDocument(current);
-	  showDocument(current, data, await createPreviewBase64(data), source);
+	  showDocument(current, data, await createPreviewBase64(data), { source });
 	  await refreshDocuments();
 	});
 
@@ -250,72 +375,129 @@ export default function App() {
   const handleOpenRecovery = (entry: LibraryDocument) => openVersion(entry, 'recovery');
 
   const handleDiscardRecovery = (entry: LibraryDocument) =>
-	runTask('Não foi possível descartar a cópia', async () => {
+	runTask('Não foi possível descartar a cópia', async (showProgress) => {
 	  if (!entry.recovery || !(await confirmDiscardRecovery(entry.name, entry.recovery.createdAt))) {
 		return;
 	  }
+	  showProgress('Descartando cópia…');
 	  await discardRecoveryCopy(entry);
 	  await refreshDocuments();
 	});
 
   const handleDeleteDocument = (entry: LibraryDocument) =>
-	runTask('Não foi possível excluir o documento', async () => {
+	runTask('Não foi possível excluir o documento', async (showProgress) => {
 	  if (!(await confirmDeleteDocument(entry.name, entry.recovery !== undefined))) {
 		return;
 	  }
+	  showProgress('Excluindo documento…');
 	  await deleteLibraryDocument(entry);
 	  await refreshDocuments();
 	});
+
+  const handleTogglePinned = (entry: LibraryDocument) =>
+	runTask('Não foi possível fixar o documento', async () => {
+	  updateOpenEntry(await setDocumentPinned(entry, !entry.pinned));
+	  await refreshDocuments();
+	});
+
+  /**
+   * Shows a new state of the open document and records the previous one for undo. A new edit clears redo.
+   */
+  const applyEdit = async (previousData: Uint8Array, data: Uint8Array, focusIndex: number, undoFocusIndex: number) => {
+	const preview = await createPreviewBase64(data);
+	setUndoStack((stack) => pushUndoEntry(stack, { data: previousData, focusBlockIndex: undoFocusIndex }));
+	setRedoStack([]);
+	setActiveDocument((current) => current && { ...current, data });
+	setPreviewBase64(preview);
+	setFocusBlockIndex(focusIndex);
+	setSelection(null);
+	setDraft(null);
+  };
 
   const handleInsert = (content: InsertContent) => {
 	if (!activeDocument || !selection) {
 	  return;
 	}
-	runTask('Não foi possível inserir o conteúdo', async () => {
-	  const result = await insertContent(activeDocument.data, { ...content, blockIndex: selection.blockIndex });
-	  const preview = await createPreviewBase64(result.data);
-	  setUndoStack((stack) =>
-		pushUndoEntry(stack, { data: activeDocument.data, focusBlockIndex: selection.blockIndex }),
-	  );
-	  setActiveDocument({ ...activeDocument, data: result.data });
-	  setPreviewBase64(preview);
-	  setFocusBlockIndex(result.firstInsertedIndex);
-	  setSelection(null);
+	const { data } = activeDocument;
+	const { blockIndex } = selection;
+	runTask('Não foi possível inserir o conteúdo', async (showProgress) => {
+	  showProgress('Inserindo…');
+	  const result = await insertContent(data, { ...content, blockIndex });
+	  await applyEdit(data, result.data, result.firstInsertedIndex, blockIndex);
 	});
   };
 
-  const handleUndo = () => {
-	if (!activeDocument || undoStack.length === 0) {
+  const handleEditBlock = (text: string) => {
+	if (!activeDocument || !selection) {
 	  return;
 	}
-	runTask('Não foi possível desfazer', async () => {
-	  const { stack, entry } = popUndoEntry(undoStack);
-	  if (!entry) {
-		return;
-	  }
+	const { data } = activeDocument;
+	const { blockIndex } = selection;
+	runTask('Não foi possível editar o parágrafo', async (showProgress) => {
+	  showProgress('Aplicando edição…');
+	  const result = await replaceParagraphText(data, blockIndex, text);
+	  await applyEdit(data, result.data, result.focusIndex, blockIndex);
+	});
+  };
+
+  const handleDeleteBlock = () => {
+	if (!activeDocument || !selection) {
+	  return;
+	}
+	const { data } = activeDocument;
+	const { blockIndex } = selection;
+	runTask('Não foi possível excluir o bloco', async (showProgress) => {
+	  showProgress('Excluindo bloco…');
+	  const result = await deleteBlock(data, blockIndex);
+	  await applyEdit(data, result.data, result.focusIndex, blockIndex);
+	});
+  };
+
+  /**
+   * Undo and redo move states between the two stacks, so the user can go back and forth.
+   */
+  const moveInHistory = (direction: 'undo' | 'redo') => {
+	if (!activeDocument) {
+	  return;
+	}
+	const isUndo = direction === 'undo';
+	const { stack, entry } = popUndoEntry(isUndo ? undoStack : redoStack);
+	if (!entry) {
+	  return;
+	}
+	const currentState: UndoEntry = { data: activeDocument.data, focusBlockIndex: entry.focusBlockIndex };
+	runTask(isUndo ? 'Não foi possível desfazer' : 'Não foi possível refazer', async (showProgress) => {
+	  showProgress(isUndo ? 'Desfazendo…' : 'Refazendo…');
 	  const preview = await createPreviewBase64(entry.data);
-	  setUndoStack(stack);
-	  setActiveDocument({ ...activeDocument, data: entry.data });
+	  if (isUndo) {
+		setUndoStack(stack);
+		setRedoStack((redo) => pushUndoEntry(redo, currentState));
+	  } else {
+		setRedoStack(stack);
+		setUndoStack((undo) => pushUndoEntry(undo, currentState));
+	  }
+	  setActiveDocument((current) => current && { ...current, data: entry.data });
 	  setPreviewBase64(preview);
 	  setFocusBlockIndex(entry.focusBlockIndex);
 	  setSelection(null);
+	  setDraft(null);
 	});
   };
 
   const handleSave = () =>
-	runTask('Não foi possível salvar o documento', async () => {
-	  await saveActiveDocument();
+	runTask('Não foi possível salvar o documento', async (showProgress) => {
+	  await saveActiveDocument(showProgress);
 	});
 
   const handleSaveAs = () => {
 	if (!activeDocument) {
 	  return;
 	}
-	runTask('Não foi possível salvar o documento', async () => {
+	runTask('Não foi possível salvar o documento', async (showProgress) => {
 	  const fileName = buildEditedFileName(activeDocument.entry.name);
 	  const savedUri = await saveDocumentAs(fileName, activeDocument.data);
 	  if (savedUri) {
-		const isSavedInApp = await saveActiveDocument();
+		const isSavedInApp = (await saveActiveDocument(showProgress)) !== null;
 		Alert.alert(
 		  '✅ Documento salvo',
 		  isSavedInApp
@@ -330,14 +512,76 @@ export default function App() {
 	if (!activeDocument) {
 	  return;
 	}
-	runTask('Não foi possível compartilhar o documento', () =>
-	  shareDocument(buildEditedFileName(activeDocument.entry.name), activeDocument.data),
-	);
+	runTask('Não foi possível compartilhar o documento', async (showProgress) => {
+	  showProgress('Preparando para compartilhar…');
+	  await shareDocument(buildEditedFileName(activeDocument.entry.name), activeDocument.data);
+	});
+  };
+
+  const handleExportPdf = () => {
+	if (!activeDocument) {
+	  return;
+	}
+	const fileName = toPdfFileName(activeDocument.entry.name);
+	runTask('Não foi possível exportar o PDF', async (showProgress) => {
+	  const viewer = viewerRef.current;
+	  if (!viewer) {
+		throw new Error('The document preview is not available.');
+	  }
+	  showProgress('Gerando PDF…');
+	  const pages = await viewer.exportHtml();
+	  const pdf = await createPdf(pages.html, pages.widthPt, pages.heightPt);
+	  showProgress(null);
+	  const destination = await askPdfDestination(fileName);
+	  if (destination === 'save') {
+		if (await saveDocumentAs(fileName, pdf, PDF_FORMAT)) {
+		  Alert.alert('✅ PDF salvo', `Arquivo "${fileName}" salvo na pasta escolhida.`);
+		}
+	  } else if (destination === 'share') {
+		showProgress('Preparando para compartilhar…');
+		await shareDocument(fileName, pdf, PDF_FORMAT);
+	  }
+	});
+  };
+
+  const handleRestoreVersion = (version: DocumentVersion) => {
+	if (!activeDocument) {
+	  return;
+	}
+	const { entry } = activeDocument;
+	runTask('Não foi possível restaurar a versão', async (showProgress) => {
+	  if (!(await confirmRestoreVersion(entry.name, version.savedAt))) {
+		return;
+	  }
+	  setIsVersionsVisible(false);
+	  // Read first: saving pending changes adds a version and may remove the oldest one.
+	  const data = await readDocumentVersion(entry, version);
+	  if (!(await resolveUnsavedChanges(showProgress))) {
+		return;
+	  }
+	  showProgress('Restaurando versão…');
+	  const restored = await saveLibraryDocument(entry, data);
+	  showDocument(restored, data, await createPreviewBase64(data), { refreshThumbnail: true });
+	  await refreshDocuments();
+	});
+  };
+
+  const handleToggleSearch = () => {
+	if (searchQuery === null) {
+	  setSearchQuery('');
+	} else {
+	  closeSearch();
+	}
+  };
+
+  const handleCancelSelection = () => {
+	setSelection(null);
+	setDraft(null);
   };
 
   const handleClose = () =>
-	runTask('Não foi possível fechar o documento', async () => {
-	  if (!(await resolveUnsavedChanges())) {
+	runTask('Não foi possível fechar o documento', async (showProgress) => {
+	  if (!(await resolveUnsavedChanges(showProgress))) {
 		return;
 	  }
 	  closeDocument();
@@ -352,10 +596,14 @@ export default function App() {
 	if (isBusy) {
 	  return true;
 	}
-	if (isLibraryVisible) {
+	if (isVersionsVisible) {
+	  setIsVersionsVisible(false);
+	} else if (isLibraryVisible) {
 	  setIsLibraryVisible(false);
 	} else if (selection) {
-	  setSelection(null);
+	  handleCancelSelection();
+	} else if (searchQuery !== null) {
+	  closeSearch();
 	} else {
 	  handleClose();
 	}
@@ -406,36 +654,62 @@ export default function App() {
 	: [];
 
   return (
-	<View style={styles.root}>
-	  <StatusBar style="dark" />
+	<View style={[styles.root, { backgroundColor: theme.colors.background }]}>
+	  <StatusBar style={theme.scheme === 'dark' ? 'light' : 'dark'} />
 	  {activeDocument && previewBase64 ? (
 		<KeyboardAvoidingView style={styles.editor} behavior="padding">
-		  <SaveShareBar
+		  <EditorToolbar
 			fileName={activeDocument.entry.name}
 			hasChanges={hasChanges}
 			canSave={canSave}
 			canUndo={undoStack.length > 0}
+			canRedo={redoStack.length > 0}
+			isSearching={searchQuery !== null}
+			versionCount={activeDocument.entry.versions?.length ?? 0}
 			isBusy={isBusy}
-			onUndo={handleUndo}
+			onUndo={() => moveInHistory('undo')}
+			onRedo={() => moveInHistory('redo')}
+			onToggleSearch={handleToggleSearch}
 			onOpenLibrary={() => setIsLibraryVisible(true)}
 			onSave={handleSave}
 			onSaveAs={handleSaveAs}
 			onShare={handleShare}
+			onExportPdf={handleExportPdf}
+			onOpenVersions={() => setIsVersionsVisible(true)}
 			onClose={handleClose}
 		  />
+		  {searchQuery !== null && (
+			<SearchBar
+			  query={searchQuery}
+			  total={searchResult.total}
+			  current={searchResult.current}
+			  onChangeQuery={setSearchQuery}
+			  onStep={(delta) => viewerRef.current?.searchStep(delta)}
+			  onClose={closeSearch}
+			/>
+		  )}
 		  <DocumentStatusBanner messages={statusMessages} />
 		  <DocumentViewer
+			ref={viewerRef}
 			previewBase64={previewBase64}
 			focusBlockIndex={focusBlockIndex}
 			hasSelection={selection !== null}
+			draft={draft}
+			searchQuery={searchQuery}
+			onSearchResult={setSearchResult}
 			onBlockSelected={setSelection}
+			onRendered={handleRendered}
 			onError={(message) => Alert.alert('Não foi possível exibir o documento', message)}
 		  />
-		  <InsertPanel
+		  <BlockActionPanel
 			selection={selection}
 			isBusy={isBusy}
+			loadBlockDetails={loadBlockDetails}
+			onDraftChange={setDraft}
 			onInsert={handleInsert}
-			onCancel={() => setSelection(null)}
+			onEdit={handleEditBlock}
+			onDelete={handleDeleteBlock}
+			onCancel={handleCancelSelection}
 		  />
 		  <DocumentLibraryModal
 			visible={isLibraryVisible}
@@ -443,10 +717,19 @@ export default function App() {
 			activeDocumentId={activeDocument.entry.id}
 			activeSource={activeDocument.source}
 			isBusy={isBusy}
+			busyMessage={busyMessage}
 			onOpen={handleOpenDocument}
 			onOpenRecovery={handleOpenRecovery}
+			onTogglePinned={handleTogglePinned}
 			onUpload={handleUpload}
 			onClose={() => setIsLibraryVisible(false)}
+		  />
+		  <VersionsModal
+			visible={isVersionsVisible}
+			document={activeDocument.entry}
+			isBusy={isBusy}
+			onRestore={handleRestoreVersion}
+			onClose={() => setIsVersionsVisible(false)}
 		  />
 		</KeyboardAvoidingView>
 	  ) : (
@@ -456,10 +739,12 @@ export default function App() {
 		  onUpload={handleUpload}
 		  onOpen={handleOpenDocument}
 		  onOpenRecovery={handleOpenRecovery}
+		  onTogglePinned={handleTogglePinned}
 		  onDiscardRecovery={handleDiscardRecovery}
 		  onDelete={handleDeleteDocument}
 		/>
 	  )}
+	  <LoadingOverlay message={busyMessage} />
 	</View>
   );
 }
@@ -467,7 +752,6 @@ export default function App() {
 const styles = StyleSheet.create({
   root: {
 	flex: 1,
-	backgroundColor: '#f5f7fa',
 	paddingTop: NativeStatusBar.currentHeight ?? 0,
 	paddingBottom: BOTTOM_SAFE_PADDING,
   },

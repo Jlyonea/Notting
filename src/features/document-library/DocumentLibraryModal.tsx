@@ -1,5 +1,10 @@
-import { Button, Modal, StyleSheet, Text, View } from 'react-native';
+import { Modal, StyleSheet, Text, View } from 'react-native';
 
+import { AppButton } from '../../shared/ui/AppButton';
+import { IconButton } from '../../shared/ui/IconButton';
+import { LoadingOverlay } from '../../shared/ui/LoadingOverlay';
+import { SPACING } from '../../shared/ui/theme';
+import { useTheme } from '../../shared/ui/themeContext';
 import { DocumentList } from './DocumentList';
 import type { DocumentSource } from './documentStatus';
 import type { LibraryDocument } from './libraryIndex';
@@ -10,8 +15,10 @@ interface DocumentLibraryModalProps {
   activeDocumentId: string | null;
   activeSource: DocumentSource | null;
   isBusy: boolean;
+  busyMessage: string | null;
   onOpen: (document: LibraryDocument) => void;
   onOpenRecovery: (document: LibraryDocument) => void;
+  onTogglePinned: (document: LibraryDocument) => void;
   onUpload: () => void;
   onClose: () => void;
 }
@@ -22,20 +29,23 @@ export function DocumentLibraryModal({
   activeDocumentId,
   activeSource,
   isBusy,
+  busyMessage,
   onOpen,
   onOpenRecovery,
+  onTogglePinned,
   onUpload,
   onClose,
 }: DocumentLibraryModalProps) {
+  const { theme } = useTheme();
   return (
 	<Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-	  <View style={styles.container}>
-		<View style={styles.header}>
-		  <Text style={styles.title}>📚 Documentos</Text>
-		  <Button title="✖ Fechar" color="#90a4ae" onPress={onClose} disabled={isBusy} />
+	  <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
+		<View style={[styles.header, { backgroundColor: theme.colors.surface, borderBottomColor: theme.colors.border }]}>
+		  <Text style={[styles.title, { color: theme.colors.text }]}>📚 Documentos</Text>
+		  <IconButton icon="✖" accessibilityLabel="Fechar documentos" disabled={isBusy} onPress={onClose} />
 		</View>
 		<View style={styles.uploadButton}>
-		  <Button title="📤 Enviar novo documento" color="#1e88e5" onPress={onUpload} disabled={isBusy} />
+		  <AppButton label="Enviar novo documento" icon="📤" disabled={isBusy} onPress={onUpload} />
 		</View>
 		<View style={styles.list}>
 		  <DocumentList
@@ -45,8 +55,10 @@ export function DocumentLibraryModal({
 			isBusy={isBusy}
 			onOpen={onOpen}
 			onOpenRecovery={onOpenRecovery}
+			onTogglePinned={onTogglePinned}
 		  />
 		</View>
+		<LoadingOverlay message={busyMessage} />
 	  </View>
 	</Modal>
   );
@@ -55,25 +67,21 @@ export function DocumentLibraryModal({
 const styles = StyleSheet.create({
   container: {
 	flex: 1,
-	backgroundColor: '#f5f7fa',
   },
   header: {
 	flexDirection: 'row',
 	alignItems: 'center',
 	justifyContent: 'space-between',
-	padding: 12,
-	backgroundColor: '#ffffff',
+	padding: SPACING.md,
 	borderBottomWidth: StyleSheet.hairlineWidth,
-	borderBottomColor: '#cfd8dc',
   },
   title: {
 	fontSize: 20,
 	fontWeight: '700',
-	color: '#1e3a5f',
   },
   uploadButton: {
-	paddingHorizontal: 12,
-	paddingTop: 12,
+	paddingHorizontal: SPACING.md,
+	paddingTop: SPACING.md,
   },
   list: {
 	flex: 1,

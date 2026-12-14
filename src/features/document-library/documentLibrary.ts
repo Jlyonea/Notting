@@ -1,14 +1,17 @@
 import { Directory, File, Paths } from 'expo-file-system';
 
-import type { LibraryDocument } from './libraryIndex';
+import type { DocumentVersion, LibraryDocument } from './libraryIndex';
 import {
+  addVersion,
   createDocumentId,
   createRecoveryFileName,
+  createThumbnailFileName,
   createUniqueName,
+  createVersionFileName,
   parseLibraryIndex,
   removeDocument,
   serializeLibraryIndex,
-  sortByMostRecent,
+  sortForLibrary,
   upsertDocument,
   withoutRecovery,
   withRecovery,
@@ -29,10 +32,10 @@ function enqueue<T>(operation: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Lists the documents stored in the app, most recently updated first.
+ * Lists the documents stored in the app: favorites first, then the most recently updated.
  */
 export function listLibraryDocuments(): Promise<LibraryDocument[]> {
-  return enqueue(async () => sortByMostRecent(await readIndex(getLibraryDirectory())));
+  return enqueue(async () => sortForLibrary(await readIndex(getLibraryDirectory())));
 }
 
 /**
@@ -70,7 +73,8 @@ export function readLibraryDocument(document: LibraryDocument): Promise<Uint8Arr
 }
 
 /**
- * Overwrites the stored copy of the document and updates its date and size. The recovery copy is kept.
+ * Overwrites the stored copy of the document and updates its date and size. The replaced content is kept as a
+ * previous version (up to the version limit). The recovery copy is kept.
  */
 export function saveLibraryDocument(document: LibraryDocument, data: Uint8Array): Promise<LibraryDocument> {
   return enqueue(async () => {
@@ -78,11 +82,73 @@ export function saveLibraryDocument(document: LibraryDocument, data: Uint8Array)
 	const documents = await readIndex(directory);
 	const current = findCurrent(documents, document);
 
-	const updated: LibraryDocument = { ...current, updatedAt: Date.now(), size: data.length };
+	let versions = current.versions ?? [];
+	const currentFile = new File(directory, current.fileName);
+	if (currentFile.exists) {
+	  const version: DocumentVersion = {
+		fileName: createVersionFileName(current.id, current.updatedAt),
+		savedAt: current.updatedAt,
+		size: current.size,
+	  };
+	  await writeFileAtomically(directory, version.fileName, await currentFile.bytes());
+	  const { kept, removed } = addVersion(versions, version);
+	  removed.forEach((item) => deleteStoredFile(directory, item.fileName));
+	  versions = kept;
+	}
+
+	const updated: LibraryDocument = { ...current, updatedAt: Date.now(), size: data.length, versions };
 	await writeFileAtomically(directory, current.fileName, data);
 	await writeIndex(directory, upsertDocument(documents, updated));
 	return updated;
   });
+}
+
+export function readDocumentVersion(document: LibraryDocument, version: DocumentVersion): Promise<Uint8Array> {
+  return enqueue(async () => {
+	const current = findCurrent(await readIndex(getLibraryDirectory()), document);
+	if (!current.versions?.some((item) => item.fileName === version.fileName)) {
+	  throw new Error(`This version of "${document.name}" no longer exists.`);
+	}
+	return readStoredFile(version.fileName, `This version of "${document.name}" was not found.`);
+  });
+}
+
+export function setDocumentPinned(document: LibraryDocument, pinned: boolean): Promise<LibraryDocument> {
+  return enqueue(async () => {
+	const directory = getLibraryDirectory();
+	const documents = await readIndex(directory);
+	const updated: LibraryDocument = { ...findCurrent(documents, document), pinned };
+	await writeIndex(directory, upsertDocument(documents, updated));
+	return updated;
+  });
+}
+
+/**
+ * Stores the image file (for example a temporary capture) as the document thumbnail, replacing the previous one.
+ * A new file name is used each time so the image cache never shows the old picture.
+ */
+export function saveDocumentThumbnail(document: LibraryDocument, imageUri: string): Promise<LibraryDocument> {
+  return enqueue(async () => {
+	const directory = getLibraryDirectory();
+	const documents = await readIndex(directory);
+	const current = findCurrent(documents, document);
+
+	const thumbnail = createThumbnailFileName(current.id);
+	await writeFileAtomically(directory, thumbnail, await new File(imageUri).bytes());
+	if (current.thumbnail && current.thumbnail !== thumbnail) {
+	  deleteStoredFile(directory, current.thumbnail);
+	}
+	const updated: LibraryDocument = { ...current, thumbnail };
+	await writeIndex(directory, upsertDocument(documents, updated));
+	return updated;
+  });
+}
+
+/**
+ * Returns the URI of a file stored in the library (for example the thumbnail), to show it in an Image.
+ */
+export function getStoredFileUri(fileName: string): string {
+  return new File(new Directory(Paths.document, LIBRARY_DIRECTORY_NAME), fileName).uri;
 }
 
 /**
@@ -147,6 +213,10 @@ export function deleteLibraryDocument(document: LibraryDocument): Promise<void> 
 	  deleteStoredFile(directory, current.fileName);
 	  if (current.recovery) {
 		deleteStoredFile(directory, current.recovery.fileName);
+	  }
+	  current.versions?.forEach((version) => deleteStoredFile(directory, version.fileName));
+	  if (current.thumbnail) {
+		deleteStoredFile(directory, current.thumbnail);
 	  }
 	}
 	await writeIndex(directory, removeDocument(documents, document.id));

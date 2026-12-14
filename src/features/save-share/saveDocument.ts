@@ -3,12 +3,32 @@ import * as Sharing from 'expo-sharing';
 
 import { DOCX_MIME_TYPE } from '../../shared/docx/namespaces';
 
-const DOCX_UTI = 'org.openxmlformats.wordprocessingml.document';
+export interface FileFormat {
+  mimeType: string;
+  uti: string;
+  shareDialogTitle: string;
+}
+
+export const DOCX_FORMAT: FileFormat = {
+  mimeType: DOCX_MIME_TYPE,
+  uti: 'org.openxmlformats.wordprocessingml.document',
+  shareDialogTitle: 'Compartilhar documento',
+};
+
+export const PDF_FORMAT: FileFormat = {
+  mimeType: 'application/pdf',
+  uti: 'com.adobe.pdf',
+  shareDialogTitle: 'Compartilhar PDF',
+};
 
 /**
- * Lets the user pick a folder and writes the document there. Returns the saved file URI, or null if canceled.
+ * Lets the user pick a folder and writes the file there. Returns the saved file URI, or null if canceled.
  */
-export async function saveDocumentAs(fileName: string, data: Uint8Array): Promise<string | null> {
+export async function saveDocumentAs(
+  fileName: string,
+  data: Uint8Array,
+  format: FileFormat = DOCX_FORMAT,
+): Promise<string | null> {
   let directory: Directory;
   try {
 	directory = await Directory.pickDirectoryAsync();
@@ -19,12 +39,12 @@ export async function saveDocumentAs(fileName: string, data: Uint8Array): Promis
 	throw error;
   }
 
-  const file = directory.createFile(fileName, DOCX_MIME_TYPE);
+  const file = directory.createFile(fileName, format.mimeType);
   await file.write(data);
   return file.uri;
 }
 
-export async function shareDocument(fileName: string, data: Uint8Array): Promise<void> {
+export async function shareDocument(fileName: string, data: Uint8Array, format: FileFormat = DOCX_FORMAT): Promise<void> {
   if (!(await Sharing.isAvailableAsync())) {
 	throw new Error('Sharing is not available on this device.');
   }
@@ -37,8 +57,8 @@ export async function shareDocument(fileName: string, data: Uint8Array): Promise
   await file.write(data);
 
   await Sharing.shareAsync(file.uri, {
-	mimeType: DOCX_MIME_TYPE,
-	UTI: DOCX_UTI,
-	dialogTitle: 'Compartilhar documento',
+	mimeType: format.mimeType,
+	UTI: format.uti,
+	dialogTitle: format.shareDialogTitle,
   });
 }

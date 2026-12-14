@@ -7,6 +7,15 @@ export interface RecoveryCopy {
   size: number;
 }
 
+/**
+ * Previous saved version of a document, kept so the user can go back to it.
+ */
+export interface DocumentVersion {
+  fileName: string;
+  savedAt: number;
+  size: number;
+}
+
 export interface LibraryDocument {
   id: string;
   name: string;
@@ -15,6 +24,11 @@ export interface LibraryDocument {
   updatedAt: number;
   size: number;
   recovery?: RecoveryCopy;
+  /** Previous versions, newest first. */
+  versions?: DocumentVersion[];
+  pinned?: boolean;
+  /** Image file of the first page, shown in the document list. */
+  thumbnail?: string;
 }
 
 interface LibraryIndexFile {
@@ -22,13 +36,36 @@ interface LibraryIndexFile {
   documents: LibraryDocument[];
 }
 
+export const MAX_DOCUMENT_VERSIONS = 10;
+
 const INDEX_VERSION = 1;
 const DOCX_EXTENSION = '.docx';
 const STORED_FILE_NAME_PATTERN = /^[a-z0-9-]+\.docx$/;
+const THUMBNAIL_FILE_NAME_PATTERN = /^[a-z0-9-]+\.(jpg|png)$/;
 const ID_RANDOM_RANGE = 36 ** 6;
 
 export function sortByMostRecent(documents: LibraryDocument[]): LibraryDocument[] {
   return [...documents].sort((first, second) => second.updatedAt - first.updatedAt);
+}
+
+/**
+ * Favorites first, then the most recently updated.
+ */
+export function sortForLibrary(documents: LibraryDocument[]): LibraryDocument[] {
+  return [...documents].sort(
+    (first, second) => Number(!!second.pinned) - Number(!!first.pinned) || second.updatedAt - first.updatedAt,
+  );
+}
+
+/**
+ * Keeps the documents whose name contains the query, ignoring case and accents.
+ */
+export function filterDocumentsByName(documents: LibraryDocument[], query: string): LibraryDocument[] {
+  const normalizedQuery = foldText(query.trim());
+  if (!normalizedQuery) {
+    return documents;
+  }
+  return documents.filter((document) => foldText(document.name).includes(normalizedQuery));
 }
 
 export function findDocumentByName(documents: LibraryDocument[], name: string): LibraryDocument | undefined {
@@ -88,6 +125,27 @@ export function countDocumentsWithRecovery(documents: LibraryDocument[]): number
   return documents.filter((document) => document.recovery !== undefined).length;
 }
 
+export function createVersionFileName(id: string, savedAt: number): string {
+  return `${id}-v${savedAt.toString(36)}${DOCX_EXTENSION}`;
+}
+
+export function createThumbnailFileName(id: string, now: number = Date.now()): string {
+  return `${id}-thumb-${now.toString(36)}.jpg`;
+}
+
+/**
+ * Adds the version as the newest one (replacing a version with the same file) and keeps at most `max` versions.
+ * Returns the versions to keep and the ones whose files must be deleted.
+ */
+export function addVersion(
+  versions: DocumentVersion[],
+  version: DocumentVersion,
+  max: number = MAX_DOCUMENT_VERSIONS,
+): { kept: DocumentVersion[]; removed: DocumentVersion[] } {
+  const all = [version, ...versions.filter((current) => current.fileName !== version.fileName)];
+  return { kept: all.slice(0, max), removed: all.slice(max) };
+}
+
 export function createDocumentId(
   existingIds: string[],
   now: number = Date.now(),
@@ -121,6 +179,10 @@ function normalizeName(name: string): string {
   return name.trim().toLowerCase();
 }
 
+function foldText(text: string): string {
+  return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
 function isLibraryIndexFile(value: unknown): value is LibraryIndexFile {
   if (typeof value !== 'object' || value === null) {
 	return false;
@@ -146,7 +208,25 @@ function isLibraryDocument(value: unknown): value is LibraryDocument {
 	typeof candidate.createdAt === 'number' &&
 	typeof candidate.updatedAt === 'number' &&
 	typeof candidate.size === 'number' &&
-	(candidate.recovery === undefined || isRecoveryCopy(candidate.recovery))
+	(candidate.recovery === undefined || isRecoveryCopy(candidate.recovery)) &&
+	(candidate.versions === undefined ||
+	  (Array.isArray(candidate.versions) && candidate.versions.every(isDocumentVersion))) &&
+	(candidate.pinned === undefined || typeof candidate.pinned === 'boolean') &&
+	(candidate.thumbnail === undefined ||
+	  (typeof candidate.thumbnail === 'string' && THUMBNAIL_FILE_NAME_PATTERN.test(candidate.thumbnail)))
+  );
+}
+
+function isDocumentVersion(value: unknown): value is DocumentVersion {
+  if (typeof value !== 'object' || value === null) {
+	return false;
+  }
+  const candidate = value as Record<string, unknown>;
+  return (
+	typeof candidate.fileName === 'string' &&
+	STORED_FILE_NAME_PATTERN.test(candidate.fileName) &&
+	typeof candidate.savedAt === 'number' &&
+	typeof candidate.size === 'number'
   );
 }
 

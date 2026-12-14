@@ -77,3 +77,17 @@ export function confirmDiscardRecovery(documentName: string, copyCreatedAt: numb
 	);
   });
 }
+
+export function confirmRestoreVersion(documentName: string, versionSavedAt: number): Promise<boolean> {
+  return new Promise((resolve) => {
+	Alert.alert(
+	  'Restaurar esta versão?',
+	  `"${documentName}" voltará a ficar como estava em ${formatUpdatedAt(versionSavedAt)}. A versão atual não é perdida: ela entra no histórico.`,
+	  [
+		{ text: 'Cancelar', style: 'cancel', onPress: () => resolve(false) },
+		{ text: 'Restaurar', onPress: () => resolve(true) },
+	  ],
+	  { cancelable: true, onDismiss: () => resolve(false) },
+	);
+  });
+}

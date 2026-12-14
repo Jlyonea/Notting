@@ -6,6 +6,7 @@ export const PICTURE_NS = 'http://schemas.openxmlformats.org/drawingml/2006/pict
 export const PACKAGE_RELATIONSHIPS_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
 export const CONTENT_TYPES_NS = 'http://schemas.openxmlformats.org/package/2006/content-types';
 export const XML_NS = 'http://www.w3.org/XML/1998/namespace';
+export const MARKUP_COMPATIBILITY_NS = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
 
 export const OFFICE_DOCUMENT_RELATIONSHIP_TYPE =
   'http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument';

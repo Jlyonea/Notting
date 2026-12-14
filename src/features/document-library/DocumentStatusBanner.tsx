@@ -1,17 +1,19 @@
 import { StyleSheet, Text, View } from 'react-native';
 
+import { RADIUS, SPACING } from '../../shared/ui/theme';
+import { useTheme } from '../../shared/ui/themeContext';
 import type { StatusMessage } from './documentStatus';
-import { STATUS_COLORS } from './documentStatus';
 
 interface DocumentStatusBannerProps {
   messages: StatusMessage[];
 }
 
 export function DocumentStatusBanner({ messages }: DocumentStatusBannerProps) {
+  const { theme } = useTheme();
   return (
-	<View style={styles.container}>
+	<View style={[styles.container, { backgroundColor: theme.colors.surface, borderBottomColor: theme.colors.border }]}>
 	  {messages.map((message) => {
-		const colors = STATUS_COLORS[message.tone];
+		const colors = theme.status[message.tone];
 		return (
 		  <View
 			key={`${message.tone}-${message.text}`}
@@ -28,20 +30,18 @@ export function DocumentStatusBanner({ messages }: DocumentStatusBannerProps) {
 
 const styles = StyleSheet.create({
   container: {
-	paddingHorizontal: 12,
+	paddingHorizontal: SPACING.md,
 	paddingVertical: 6,
-	gap: 4,
-	backgroundColor: '#ffffff',
+	gap: SPACING.xs,
 	borderBottomWidth: StyleSheet.hairlineWidth,
-	borderBottomColor: '#cfd8dc',
   },
   message: {
 	flexDirection: 'row',
 	alignItems: 'center',
 	gap: 6,
-	paddingHorizontal: 8,
-	paddingVertical: 4,
-	borderRadius: 6,
+	paddingHorizontal: SPACING.sm,
+	paddingVertical: SPACING.xs,
+	borderRadius: RADIUS.sm,
 	borderLeftWidth: 4,
   },
   icon: {

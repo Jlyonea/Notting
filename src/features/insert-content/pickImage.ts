@@ -1,23 +1,26 @@
-import { File } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 
-import type { InsertImage } from '../../shared/docx/imageParagraph';
+import type { ImageExtension } from '../../shared/docx/imageParagraph';
 import { resolveImageExtension } from '../../shared/docx/imageParagraph';
 
 export type ImageSource = 'gallery' | 'camera';
 
-export interface PickedImage extends InsertImage {
-  previewUri: string;
+/** Image chosen by the user, before rotation and compression. */
+export interface SourceImage {
+  uri: string;
+  width: number;
+  height: number;
+  extension: ImageExtension;
 }
 
 const PICKER_OPTIONS: ImagePicker.ImagePickerOptions = {
   mediaTypes: ['images'],
-  quality: 0.7,
-  allowsEditing: false,
+  quality: 1,
+  allowsEditing: true,
   exif: false,
 };
 
-export async function pickImage(source: ImageSource): Promise<PickedImage | null> {
+export async function pickImage(source: ImageSource): Promise<SourceImage | null> {
   if (source === 'camera') {
 	const permission = await ImagePicker.requestCameraPermissionsAsync();
 	if (!permission.granted) {
@@ -34,8 +37,10 @@ export async function pickImage(source: ImageSource): Promise<PickedImage | null
   }
 
   const asset = result.assets[0];
-  const extension = resolveImageExtension(asset.mimeType, asset.fileName ?? asset.uri);
-  const data = await new File(asset.uri).bytes();
-
-  return { previewUri: asset.uri, data, extension, widthPx: asset.width, heightPx: asset.height };
+  return {
+	uri: asset.uri,
+	width: asset.width,
+	height: asset.height,
+	extension: resolveImageExtension(asset.mimeType, asset.fileName ?? asset.uri),
+  };
 }

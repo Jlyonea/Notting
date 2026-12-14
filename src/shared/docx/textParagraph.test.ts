@@ -1,6 +1,6 @@
 import { WORD_NS, XML_NS } from './namespaces';
-import { createTextParagraph } from './textParagraph';
-import { findElements, parseXml } from './xml';
+import { createRunProperties, createTextParagraph } from './textParagraph';
+import { findElements, getChildElements, parseXml } from './xml';
 
 function createDocument() {
   return parseXml(`<w:document xmlns:w="${WORD_NS}"><w:body/></w:document>`);
@@ -27,5 +27,33 @@ describe('createTextParagraph', () => {
 	const paragraph = createTextParagraph(createDocument(), 'a\u0001b\u0008c');
 
 	expect(findElements(paragraph, WORD_NS, 't')[0].textContent).toBe('abc');
+  });
+
+  it('should create tab elements when the text has tab characters', () => {
+    const paragraph = createTextParagraph(createDocument(), 'a\tb');
+
+    const run = findElements(paragraph, WORD_NS, 'r')[0];
+    expect(getChildElements(run).map((child) => child.localName)).toEqual(['t', 'tab', 't']);
+  });
+
+  it('should not add run properties when no style is given', () => {
+	const paragraph = createTextParagraph(createDocument(), 'plain', { bold: false, color: null, highlight: null });
+
+	expect(findElements(paragraph, WORD_NS, 'rPr')).toHaveLength(0);
+  });
+
+  it('should add bold, color and highlight in schema order when the style has all of them', () => {
+	const paragraph = createTextParagraph(createDocument(), 'styled', { bold: true, color: '#c62828', highlight: 'yellow' });
+
+	const runProperties = findElements(paragraph, WORD_NS, 'rPr')[0];
+	const children = getChildElements(runProperties);
+	expect(children.map((child) => child.localName)).toEqual(['b', 'color', 'highlight']);
+	expect(children[1].getAttributeNS(WORD_NS, 'val')).toBe('C62828');
+	expect(children[2].getAttributeNS(WORD_NS, 'val')).toBe('yellow');
+	expect(getChildElements(findElements(paragraph, WORD_NS, 'r')[0])[0].localName).toBe('rPr');
+  });
+
+  it('should throw when the color is not a hex color', () => {
+	expect(() => createRunProperties(createDocument(), { color: 'red' })).toThrow('Invalid text color');
   });
 });

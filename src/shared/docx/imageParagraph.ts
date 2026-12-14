@@ -20,6 +20,8 @@ export interface InsertImage {
   extension: ImageExtension;
   widthPx: number;
   heightPx: number;
+  /** Fraction (0-1] of the page content width the image should take. When omitted, the original size is kept (shrunk to fit). */
+  widthRatio?: number;
 }
 
 export interface ImageExtent {
@@ -77,16 +79,25 @@ export function resolveImageExtension(mimeType?: string | null, fileNameOrUri?: 
 }
 
 /**
- * Converts the image size from pixels to EMUs, scaling it down proportionally to fit the page content width.
+ * Converts the image size from pixels to EMUs, keeping the aspect ratio.
+ * With a width ratio, the image takes that fraction of the page content width; otherwise it is only scaled down to fit.
  */
-export function calculateImageExtent(widthPx: number, heightPx: number, maxWidthEmu: number): ImageExtent {
+export function calculateImageExtent(
+  widthPx: number,
+  heightPx: number,
+  maxWidthEmu: number,
+  widthRatio?: number,
+): ImageExtent {
   if (widthPx <= 0 || heightPx <= 0) {
 	throw new Error('Image dimensions must be greater than zero.');
+  }
+  if (widthRatio !== undefined && !(widthRatio > 0 && widthRatio <= 1)) {
+	throw new Error('Image width ratio must be greater than 0 and at most 1.');
   }
 
   const cx = widthPx * EMUS_PER_PIXEL;
   const cy = heightPx * EMUS_PER_PIXEL;
-  const scale = Math.min(1, maxWidthEmu / cx);
+  const scale = widthRatio !== undefined ? (maxWidthEmu * widthRatio) / cx : Math.min(1, maxWidthEmu / cx);
   return { cx: Math.round(cx * scale), cy: Math.round(cy * scale) };
 }
 

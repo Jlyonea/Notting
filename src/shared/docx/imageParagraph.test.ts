@@ -44,6 +44,14 @@ describe('imageParagraph', () => {
 	  expect(calculateImageExtent(100, 50, 9525 * 500)).toEqual({ cx: 9525 * 100, cy: 9525 * 50 });
 	});
 
+	it('should use the given fraction of the page width when a width ratio is given', () => {
+	  expect(calculateImageExtent(100, 50, 9525 * 500, 0.4)).toEqual({ cx: 9525 * 200, cy: 9525 * 100 });
+	});
+
+	it('should throw when the width ratio is out of range', () => {
+	  expect(() => calculateImageExtent(100, 50, 1000, 1.5)).toThrow('width ratio');
+	});
+
 	it('should throw when the image has no dimensions', () => {
 	  expect(() => calculateImageExtent(0, 10, 1000)).toThrow('greater than zero');
 	});

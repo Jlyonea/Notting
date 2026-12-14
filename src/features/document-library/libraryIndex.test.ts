@@ -1,14 +1,19 @@
 import type { LibraryDocument } from './libraryIndex';
 import {
+  addVersion,
   countDocumentsWithRecovery,
   createDocumentId,
   createRecoveryFileName,
+  createThumbnailFileName,
   createUniqueName,
+  createVersionFileName,
+  filterDocumentsByName,
   findDocumentByName,
   parseLibraryIndex,
   removeDocument,
   serializeLibraryIndex,
   sortByMostRecent,
+  sortForLibrary,
   upsertDocument,
   withoutRecovery,
   withRecovery,
@@ -83,6 +88,58 @@ describe('libraryIndex', () => {
 	expect(sortByMostRecent([older, newer]).map((document) => document.id)).toEqual(['b', 'a']);
   });
 
+  it('should return the favorites first and then the most recent when sorting for the library', () => {
+	const older = createDocument({ id: 'a', updatedAt: 1 });
+	const newer = createDocument({ id: 'b', updatedAt: 3 });
+	const pinned = createDocument({ id: 'c', updatedAt: 2, pinned: true });
+
+	expect(sortForLibrary([older, newer, pinned]).map((document) => document.id)).toEqual(['c', 'b', 'a']);
+  });
+
+  describe('filterDocumentsByName', () => {
+	it('should match ignoring case and accents when the query is part of the name', () => {
+	  const report = createDocument({ id: 'a', name: 'Relatório Anual.docx' });
+	  const other = createDocument({ id: 'b', name: 'Contrato.docx' });
+
+	  expect(filterDocumentsByName([report, other], 'RELATORIO')).toEqual([report]);
+	});
+
+	it('should return every document when the query is blank', () => {
+	  const documents = [createDocument()];
+
+	  expect(filterDocumentsByName(documents, '  ')).toBe(documents);
+	});
+  });
+
+  describe('addVersion', () => {
+	const version = (savedAt: number) => ({ fileName: createVersionFileName('abc', savedAt), savedAt, size: 1 });
+
+	it('should add the version as the newest when there is room', () => {
+	  const result = addVersion([version(1)], version(2), 3);
+
+	  expect(result.kept.map((item) => item.savedAt)).toEqual([2, 1]);
+	  expect(result.removed).toEqual([]);
+	});
+
+	it('should drop the oldest versions when the limit is exceeded', () => {
+	  const result = addVersion([version(2), version(1)], version(3), 2);
+
+	  expect(result.kept.map((item) => item.savedAt)).toEqual([3, 2]);
+	  expect(result.removed.map((item) => item.savedAt)).toEqual([1]);
+	});
+
+	it('should replace the version that uses the same file', () => {
+	  const result = addVersion([version(1)], { ...version(1), size: 5 }, 3);
+
+	  expect(result.kept).toEqual([{ ...version(1), size: 5 }]);
+	});
+  });
+
+  it('should create safe file names for versions and thumbnails', () => {
+	expect(createVersionFileName('abc-1', 36)).toBe('abc-1-v10.docx');
+	expect(createThumbnailFileName('abc-1', 36)).toBe('abc-1-thumb-10.jpg');
+  });
+
   describe('createDocumentId', () => {
 	it('should generate another id when the first one is already used', () => {
 	  const randomValues = [0, 0.5];
@@ -124,6 +181,26 @@ describe('libraryIndex', () => {
 	  const document = withRecovery(createDocument(), { fileName: '../secret.docx', createdAt: 2000, size: 1 });
 
 	  expect(() => parseLibraryIndex(serializeLibraryIndex([document]))).toThrow('invalid format');
+	});
+
+	it('should keep the versions, favorite flag and thumbnail when the index was serialized with them', () => {
+	  const documents = [
+		createDocument({
+		  versions: [{ fileName: createVersionFileName('abc-000001', 500), savedAt: 500, size: 3 }],
+		  pinned: true,
+		  thumbnail: createThumbnailFileName('abc-000001', 600),
+		}),
+	  ];
+
+	  expect(parseLibraryIndex(serializeLibraryIndex(documents))).toEqual(documents);
+	});
+
+	it('should throw when a version or the thumbnail has an unsafe file name', () => {
+	  const badVersion = createDocument({ versions: [{ fileName: '../x.docx', savedAt: 1, size: 1 }] });
+	  const badThumbnail = createDocument({ thumbnail: '../x.jpg' });
+
+	  expect(() => parseLibraryIndex(serializeLibraryIndex([badVersion]))).toThrow('invalid format');
+	  expect(() => parseLibraryIndex(serializeLibraryIndex([badThumbnail]))).toThrow('invalid format');
 	});
   });
 

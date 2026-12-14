@@ -1,19 +1,7 @@
+import type { StatusTone } from '../../shared/ui/theme';
 import { formatUpdatedAt } from './documentDetails';
 
-export type StatusTone = 'success' | 'warning' | 'danger' | 'info';
-
-export interface StatusColors {
-  text: string;
-  background: string;
-  border: string;
-}
-
-export const STATUS_COLORS: Record<StatusTone, StatusColors> = {
-  success: { text: '#1b5e20', background: '#e8f5e9', border: '#66bb6a' },
-  warning: { text: '#7a5600', background: '#fff8e1', border: '#f9a825' },
-  danger: { text: '#b71c1c', background: '#ffebee', border: '#e53935' },
-  info: { text: '#37474f', background: '#eceff1', border: '#b0bec5' },
-};
+export type { StatusTone } from '../../shared/ui/theme';
 
 export interface StatusMessage {
   tone: StatusTone;

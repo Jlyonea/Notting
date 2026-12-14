@@ -10,6 +10,7 @@ import {
   getMaxImageWidthEmu,
   getNextDrawingId,
 } from './imageParagraph';
+import type { TextStyle } from './textParagraph';
 import { createTextParagraph } from './textParagraph';
 
 export type InsertPosition = 'before' | 'after';
@@ -17,6 +18,7 @@ export type InsertPosition = 'before' | 'after';
 export interface InsertContent {
   position: InsertPosition;
   text?: string;
+  textStyle?: TextStyle;
   image?: InsertImage | null;
 }
 
@@ -47,11 +49,16 @@ export async function insertContent(data: Uint8Array, request: InsertContentRequ
   if (request.image) {
 	const relationshipId = await addImagePart(docxPackage, request.image);
 	const drawingId = await getNextDrawingId(docxPackage);
-	const extent = calculateImageExtent(request.image.widthPx, request.image.heightPx, getMaxImageWidthEmu(document));
+	const extent = calculateImageExtent(
+	  request.image.widthPx,
+	  request.image.heightPx,
+	  getMaxImageWidthEmu(document),
+	  request.image.widthRatio,
+	);
 	newParagraphs.push(createImageParagraph(document, { relationshipId, drawingId, extent }));
   }
   if (request.text?.trim()) {
-	newParagraphs.push(createTextParagraph(document, request.text));
+	newParagraphs.push(createTextParagraph(document, request.text, request.textStyle));
   }
   if (newParagraphs.length === 0) {
 	throw new Error('Nothing to insert: provide a text or an image.');

@@ -1,0 +1,567 @@
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+
+import type { BlockDetails, BlockRestriction } from '../../shared/docx/editBlock';
+import type { InsertContent, InsertPosition } from '../../shared/docx/insertContent';
+import type { HighlightColor, TextStyle } from '../../shared/docx/textParagraph';
+import { AppButton } from '../../shared/ui/AppButton';
+import { IconButton } from '../../shared/ui/IconButton';
+import { SegmentedControl } from '../../shared/ui/SegmentedControl';
+import { RADIUS, SPACING } from '../../shared/ui/theme';
+import { useTheme } from '../../shared/ui/themeContext';
+import type { BlockSelection, DraftMode, ViewerDraft } from '../document-viewer/DocumentViewer';
+import type { PreparedImage } from './adjustImage';
+import { prepareImage } from './adjustImage';
+import type { ImageRotation, ImageSizeOption } from './imageSizing';
+import { IMAGE_SIZE_RATIOS, rotateClockwise } from './imageSizing';
+import type { ImageSource, SourceImage } from './pickImage';
+import { pickImage } from './pickImage';
+
+interface BlockActionPanelProps {
+  selection: BlockSelection | null;
+  isBusy: boolean;
+  loadBlockDetails: (blockIndex: number) => Promise<BlockDetails>;
+  onDraftChange: (draft: ViewerDraft | null) => void;
+  onInsert: (content: InsertContent) => void;
+  onEdit: (text: string) => void;
+  onDelete: () => void;
+  onCancel: () => void;
+}
+
+const DRAFT_DELAY_MS = 300;
+
+const TEXT_COLORS: (string | null)[] = [null, 'C62828', '1565C0', '2E7D32', 'EF6C00', '6A1B9A'];
+
+const HIGHLIGHTS: { value: HighlightColor | null; swatch: string | null }[] = [
+  { value: null, swatch: null },
+  { value: 'yellow', swatch: '#FFFF00' },
+  { value: 'green', swatch: '#00FF00' },
+  { value: 'cyan', swatch: '#00FFFF' },
+  { value: 'magenta', swatch: '#FF00FF' },
+];
+
+const RESTRICTION_MESSAGES: Record<BlockRestriction, string> = {
+  table: 'Tabelas não podem ser editadas aqui. Você pode excluir a tabela ou inserir conteúdo antes ou depois dela.',
+  contentControl: 'Este bloco é um campo de formulário do Word e não pode ser editado aqui.',
+  sectionBreak: 'Este parágrafo marca uma quebra de seção do Word e não pode ser excluído.',
+};
+
+const EMPTY_STYLE: TextStyle = { bold: false, color: null, highlight: null };
+
+export function BlockActionPanel({
+  selection,
+  isBusy,
+  loadBlockDetails,
+  onDraftChange,
+  onInsert,
+  onEdit,
+  onDelete,
+  onCancel,
+}: BlockActionPanelProps) {
+  const { theme } = useTheme();
+  const { colors, status } = theme;
+  const blockIndex = selection?.blockIndex ?? null;
+
+  const [mode, setMode] = useState<DraftMode>('insert');
+  const [position, setPosition] = useState<InsertPosition>('after');
+  const [text, setText] = useState('');
+  const [textStyle, setTextStyle] = useState<TextStyle>(EMPTY_STYLE);
+  const [sourceImage, setSourceImage] = useState<SourceImage | null>(null);
+  const [rotation, setRotation] = useState<ImageRotation>(0);
+  const [imageSize, setImageSize] = useState<ImageSizeOption>('large');
+  const [preparedImage, setPreparedImage] = useState<PreparedImage | null>(null);
+  const [isPreparingImage, setIsPreparingImage] = useState(false);
+  const [details, setDetails] = useState<BlockDetails | null>(null);
+  const [isLoadingDetails, setIsLoadingDetails] = useState(false);
+  const [editText, setEditText] = useState('');
+  const imageRequestRef = useRef(0);
+
+  // A new block starts a fresh action.
+  useEffect(() => {
+	setMode('insert');
+	setPosition('after');
+	setText('');
+	setTextStyle(EMPTY_STYLE);
+	setSourceImage(null);
+	setRotation(0);
+	setImageSize('large');
+	setPreparedImage(null);
+	setDetails(null);
+	setEditText('');
+  }, [blockIndex]);
+
+  useEffect(() => {
+	if (blockIndex === null || mode === 'insert' || details) {
+	  return undefined;
+	}
+	let isCurrent = true;
+	setIsLoadingDetails(true);
+	loadBlockDetails(blockIndex)
+	  .then((loaded) => {
+		if (isCurrent) {
+		  setDetails(loaded);
+		  setEditText(loaded.text);
+		}
+	  })
+	  .catch((error: unknown) => {
+		if (isCurrent) {
+		  setMode('insert');
+		  Alert.alert('Não foi possível ler o bloco', error instanceof Error ? error.message : String(error));
+		}
+	  })
+	  .finally(() => {
+		if (isCurrent) {
+		  setIsLoadingDetails(false);
+		}
+	  });
+	return () => {
+	  isCurrent = false;
+	};
+  }, [blockIndex, mode, details, loadBlockDetails]);
+
+  useEffect(() => {
+	if (!sourceImage) {
+	  imageRequestRef.current += 1;
+	  setPreparedImage(null);
+	  setIsPreparingImage(false);
+	  return;
+	}
+	const requestId = ++imageRequestRef.current;
+	setIsPreparingImage(true);
+	prepareImage(sourceImage, rotation)
+	  .then((prepared) => {
+		if (requestId === imageRequestRef.current) {
+		  setPreparedImage(prepared);
+		}
+	  })
+	  .catch((error: unknown) => {
+		if (requestId === imageRequestRef.current) {
+		  setSourceImage(null);
+		  Alert.alert('Não foi possível ajustar a imagem', error instanceof Error ? error.message : String(error));
+		}
+	  })
+	  .finally(() => {
+		if (requestId === imageRequestRef.current) {
+		  setIsPreparingImage(false);
+		}
+	  });
+  }, [sourceImage, rotation]);
+
+  const draft = buildDraft();
+  // draftKey captures every value used to build the draft, so the effect only runs when it changes.
+  const draftKey = JSON.stringify(draft);
+  useEffect(() => {
+	const timer = setTimeout(() => onDraftChange(draft), DRAFT_DELAY_MS);
+	return () => clearTimeout(timer);
+  }, [draftKey, onDraftChange]);
+
+  useEffect(() => () => onDraftChange(null), [onDraftChange]);
+
+  function buildDraft(): ViewerDraft | null {
+	if (blockIndex === null) {
+	  return null;
+	}
+	if (mode === 'insert') {
+	  if (!text.trim() && !preparedImage) {
+		return null;
+	  }
+	  return {
+		blockIndex,
+		mode,
+		position,
+		text: text.trim() ? text : '',
+		style: textStyle,
+		imageUri: preparedImage?.draftUri ?? null,
+		imageWidthRatio: IMAGE_SIZE_RATIOS[imageSize],
+	  };
+	}
+	if (!details) {
+	  return null;
+	}
+	if (mode === 'edit') {
+	  return details.editRestriction ? null : { blockIndex, mode, position: 'after', text: editText };
+	}
+	return details.deleteRestriction ? null : { blockIndex, mode, position: 'after', text: '' };
+  }
+
+  if (!selection) {
+	return (
+	  <View style={[styles.panel, styles.hintPanel, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
+		<Text style={[styles.hint, { color: colors.textSecondary }]}>
+		  👆 Toque em um parágrafo do documento para inserir, editar ou excluir.
+		</Text>
+	  </View>
+	);
+  }
+
+  const handlePickImage = async (source: ImageSource) => {
+	try {
+	  const picked = await pickImage(source);
+	  if (picked) {
+		setRotation(0);
+		setSourceImage(picked);
+	  }
+	} catch (error) {
+	  Alert.alert('Não foi possível usar a imagem', error instanceof Error ? error.message : String(error));
+	}
+  };
+
+  const handleInsert = () => {
+	onInsert({
+	  position,
+	  text,
+	  textStyle,
+	  image: preparedImage
+		? {
+			data: preparedImage.data,
+			extension: preparedImage.extension,
+			widthPx: preparedImage.widthPx,
+			heightPx: preparedImage.heightPx,
+			widthRatio: IMAGE_SIZE_RATIOS[imageSize],
+		  }
+		: null,
+	});
+  };
+
+  const restriction = details ? (mode === 'edit' ? details.editRestriction : details.deleteRestriction) : null;
+  const canInsert = !isBusy && !isPreparingImage && (text.trim().length > 0 || preparedImage !== null);
+  const canEdit = !isBusy && details !== null && !details.editRestriction && editText !== details.text;
+  const canDelete = !isBusy && details !== null && !details.deleteRestriction;
+
+  const renderInsert = () => (
+	<>
+	  <SegmentedControl
+		options={[
+		  { value: 'before', label: '⬆ Antes' },
+		  { value: 'after', label: '⬇ Depois' },
+		]}
+		value={position}
+		disabled={isBusy}
+		onChange={setPosition}
+	  />
+
+	  <TextInput
+		style={[styles.input, { color: colors.text, backgroundColor: colors.inputBackground, borderColor: colors.border }]}
+		value={text}
+		onChangeText={setText}
+		placeholder="Anotação (opcional se houver imagem)"
+		placeholderTextColor={colors.placeholder}
+		multiline
+		editable={!isBusy}
+	  />
+
+	  <View style={styles.formatRow}>
+		<IconButton
+		  icon="B"
+		  accessibilityLabel="Negrito"
+		  active={textStyle.bold === true}
+		  onPress={() => setTextStyle((current) => ({ ...current, bold: !current.bold }))}
+		/>
+		<View style={[styles.divider, { backgroundColor: colors.border }]} />
+		{TEXT_COLORS.map((color) => {
+		  const isSelected = (textStyle.color ?? null) === color;
+		  return (
+			<Pressable
+			  key={color ?? 'auto'}
+			  accessibilityRole="button"
+			  accessibilityLabel={color ? `Cor #${color}` : 'Cor automática'}
+			  accessibilityState={{ selected: isSelected }}
+			  onPress={() => setTextStyle((current) => ({ ...current, color }))}
+			  style={[
+				styles.swatch,
+				{ backgroundColor: color ? `#${color}` : colors.surface, borderColor: isSelected ? colors.primary : colors.border },
+				isSelected && styles.swatchSelected,
+			  ]}
+			>
+			  {color ? null : <Text style={[styles.swatchLabel, { color: colors.text }]}>A</Text>}
+			</Pressable>
+		  );
+		})}
+	  </View>
+
+	  <View style={styles.formatRow}>
+		<Text style={[styles.formatLabel, { color: colors.textMuted }]}>🖍 Marca-texto</Text>
+		{HIGHLIGHTS.map((highlight) => {
+		  const isSelected = (textStyle.highlight ?? null) === highlight.value;
+		  return (
+			<Pressable
+			  key={highlight.value ?? 'none'}
+			  accessibilityRole="button"
+			  accessibilityLabel={highlight.value ? `Marca-texto ${highlight.value}` : 'Sem marca-texto'}
+			  accessibilityState={{ selected: isSelected }}
+			  onPress={() => setTextStyle((current) => ({ ...current, highlight: highlight.value }))}
+			  style={[
+				styles.swatch,
+				{
+				  backgroundColor: highlight.swatch ?? colors.surface,
+				  borderColor: isSelected ? colors.primary : colors.border,
+				},
+				isSelected && styles.swatchSelected,
+			  ]}
+			>
+			  {highlight.swatch ? null : <Text style={[styles.swatchLabel, { color: colors.textMuted }]}>∅</Text>}
+			</Pressable>
+		  );
+		})}
+	  </View>
+
+	  {sourceImage ? (
+		<View style={[styles.imageCard, { borderColor: colors.border, backgroundColor: colors.surfaceAlt }]}>
+		  <View style={styles.row}>
+			<View style={[styles.thumbnail, { backgroundColor: colors.surface }]}>
+			  {preparedImage && !isPreparingImage ? (
+				<Image source={{ uri: preparedImage.previewUri }} style={styles.thumbnailImage} resizeMode="contain" />
+			  ) : (
+				<ActivityIndicator color={colors.primary} />
+			  )}
+			</View>
+			<View style={styles.imageActions}>
+			  <AppButton
+				label="Girar 90°"
+				icon="↻"
+				variant="neutral"
+				compact
+				disabled={isBusy || isPreparingImage}
+				onPress={() => setRotation(rotateClockwise)}
+			  />
+			  <AppButton
+				label="Remover"
+				icon="🗑"
+				variant="ghost"
+				compact
+				disabled={isBusy}
+				onPress={() => setSourceImage(null)}
+			  />
+			</View>
+		  </View>
+		  <Text style={[styles.formatLabel, { color: colors.textMuted }]}>Tamanho na página</Text>
+		  <SegmentedControl
+			options={[
+			  { value: 'small', label: 'Pequena' },
+			  { value: 'medium', label: 'Média' },
+			  { value: 'large', label: 'Grande' },
+			]}
+			value={imageSize}
+			disabled={isBusy}
+			onChange={setImageSize}
+		  />
+		</View>
+	  ) : (
+		<View style={styles.row}>
+		  <AppButton
+			label="Galeria"
+			icon="🖼"
+			variant="neutral"
+			disabled={isBusy}
+			style={styles.flex}
+			onPress={() => handlePickImage('gallery')}
+		  />
+		  <AppButton
+			label="Câmera"
+			icon="📷"
+			variant="neutral"
+			disabled={isBusy}
+			style={styles.flex}
+			onPress={() => handlePickImage('camera')}
+		  />
+		</View>
+	  )}
+	</>
+  );
+
+  const renderDetailsState = () => {
+	if (isLoadingDetails || !details) {
+	  return (
+		<View style={styles.row}>
+		  <ActivityIndicator color={colors.primary} />
+		  <Text style={{ color: colors.textSecondary }}>Lendo o bloco…</Text>
+		</View>
+	  );
+	}
+	if (restriction) {
+	  return (
+		<View style={[styles.notice, { backgroundColor: status.warning.background, borderColor: status.warning.border }]}>
+		  <Text style={[styles.noticeText, { color: status.warning.text }]}>⚠️ {RESTRICTION_MESSAGES[restriction]}</Text>
+		</View>
+	  );
+	}
+	return null;
+  };
+
+  const renderEdit = () =>
+	renderDetailsState() ?? (
+	  <>
+		<TextInput
+		  style={[styles.input, { color: colors.text, backgroundColor: colors.inputBackground, borderColor: colors.border }]}
+		  value={editText}
+		  onChangeText={setEditText}
+		  placeholder="Texto do parágrafo"
+		  placeholderTextColor={colors.placeholder}
+		  multiline
+		  editable={!isBusy}
+		/>
+		<Text style={[styles.helper, { color: colors.textMuted }]}>
+		  O estilo do parágrafo é mantido. Imagens do parágrafo continuam no lugar.
+		</Text>
+	  </>
+	);
+
+  const renderDelete = () =>
+	renderDetailsState() ?? (
+	  <View style={[styles.notice, { backgroundColor: status.danger.background, borderColor: status.danger.border }]}>
+		<Text style={[styles.noticeText, { color: status.danger.text }]}>
+		  🗑 O bloco marcado em vermelho será removido. Você pode desfazer depois com ↶.
+		</Text>
+	  </View>
+	);
+
+  const renderConfirm = () => {
+	switch (mode) {
+	  case 'insert':
+		return <AppButton label="Inserir" icon="➕" variant="primary" disabled={!canInsert} style={styles.flex} onPress={handleInsert} />;
+	  case 'edit':
+		return (
+		  <AppButton label="Aplicar" icon="✔" variant="success" disabled={!canEdit} style={styles.flex} onPress={() => onEdit(editText)} />
+		);
+	  case 'delete':
+		return <AppButton label="Excluir" icon="🗑" variant="danger" disabled={!canDelete} style={styles.flex} onPress={onDelete} />;
+	}
+  };
+
+  return (
+	<View style={[styles.panel, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
+	  <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+		<Text style={[styles.selection, { color: colors.textSecondary }]} numberOfLines={2}>
+		  📍 “{selection.previewText || '(bloco vazio)'}”
+		</Text>
+
+		<SegmentedControl
+		  options={[
+			{ value: 'insert', label: '➕ Inserir' },
+			{ value: 'edit', label: '✏️ Editar' },
+			{ value: 'delete', label: '🗑 Excluir' },
+		  ]}
+		  value={mode}
+		  disabled={isBusy}
+		  onChange={setMode}
+		/>
+
+		{mode === 'insert' ? renderInsert() : mode === 'edit' ? renderEdit() : renderDelete()}
+	  </ScrollView>
+
+	  <View style={[styles.row, styles.footer]}>
+		<AppButton label="Cancelar" variant="neutral" disabled={isBusy} style={styles.flex} onPress={onCancel} />
+		{renderConfirm()}
+	  </View>
+	</View>
+  );
+}
+
+const styles = StyleSheet.create({
+  panel: {
+	borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  hintPanel: {
+	padding: SPACING.md,
+  },
+  scroll: {
+	maxHeight: 340,
+  },
+  content: {
+	padding: SPACING.md,
+	gap: SPACING.sm + 2,
+  },
+  footer: {
+	paddingHorizontal: SPACING.md,
+	paddingBottom: SPACING.md,
+	paddingTop: SPACING.xs,
+  },
+  hint: {
+	textAlign: 'center',
+	fontSize: 14,
+  },
+  selection: {
+	fontStyle: 'italic',
+  },
+  row: {
+	flexDirection: 'row',
+	alignItems: 'center',
+	gap: SPACING.sm,
+  },
+  flex: {
+	flex: 1,
+  },
+  input: {
+	minHeight: 64,
+	maxHeight: 140,
+	borderWidth: 1,
+	borderRadius: RADIUS.md,
+	padding: SPACING.sm + 2,
+	fontSize: 15,
+	textAlignVertical: 'top',
+  },
+  helper: {
+	fontSize: 12,
+  },
+  formatRow: {
+	flexDirection: 'row',
+	alignItems: 'center',
+	flexWrap: 'wrap',
+	gap: SPACING.sm,
+  },
+  formatLabel: {
+	fontSize: 12,
+	fontWeight: '700',
+  },
+  divider: {
+	width: 1,
+	height: 28,
+  },
+  swatch: {
+	width: 30,
+	height: 30,
+	borderRadius: RADIUS.pill,
+	borderWidth: 2,
+	alignItems: 'center',
+	justifyContent: 'center',
+  },
+  swatchSelected: {
+	borderWidth: 3,
+	transform: [{ scale: 1.1 }],
+  },
+  swatchLabel: {
+	fontSize: 13,
+	fontWeight: '800',
+  },
+  imageCard: {
+	gap: SPACING.sm,
+	padding: SPACING.sm,
+	borderWidth: 1,
+	borderRadius: RADIUS.md,
+  },
+  thumbnail: {
+	width: 72,
+	height: 72,
+	borderRadius: RADIUS.sm,
+	alignItems: 'center',
+	justifyContent: 'center',
+	overflow: 'hidden',
+  },
+  thumbnailImage: {
+	width: '100%',
+	height: '100%',
+  },
+  imageActions: {
+	flex: 1,
+	gap: SPACING.xs,
+  },
+  notice: {
+	padding: SPACING.md,
+	borderWidth: 1,
+	borderRadius: RADIUS.md,
+  },
+  noticeText: {
+	fontSize: 14,
+	fontWeight: '600',
+  },
+});
