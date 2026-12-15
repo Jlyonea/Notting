@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { BlockDetails, BlockRestriction } from '../../shared/docx/editBlock';
 import type { InsertContent, InsertPosition, TextPlacement } from '../../shared/docx/insertContent';
 import type { HighlightColor, ParagraphAlignment, TextStyle } from '../../shared/docx/textParagraph';
 import { ActionMenu } from '../../shared/ui/ActionMenu';
 import { AppButton } from '../../shared/ui/AppButton';
+import { Dismissible } from '../../shared/ui/Dismissible';
 import { useErrorDialog } from '../../shared/ui/errorDialogContext';
 import { IconButton } from '../../shared/ui/IconButton';
 import { SegmentedControl } from '../../shared/ui/SegmentedControl';
@@ -18,6 +19,7 @@ import { prepareImage } from './adjustImage';
 import type { ImageRotation } from './imageSizing';
 import {
   DEFAULT_IMAGE_WIDTH_PERCENT,
+  fitWidthForTextBeside,
   MAX_IMAGE_WIDTH_PERCENT,
   MIN_IMAGE_WIDTH_PERCENT,
   rotateClockwise,
@@ -29,6 +31,9 @@ import { pickImage } from './pickImage';
 interface BlockActionPanelProps {
   selection: BlockSelection | null;
   isBusy: boolean;
+  /** Shows the "tap an empty line" hint while nothing is selected. */
+  showHint: boolean;
+  onDismissHint: () => void;
   loadBlockDetails: (blockIndex: number) => Promise<BlockDetails>;
   onDraftChange: (draft: ViewerDraft | null) => void;
   onInsert: (content: InsertContent) => void;
@@ -76,9 +81,13 @@ const IMAGE_ALIGNMENT_OPTIONS: { value: ParagraphAlignment; label: string }[] = 
   { value: 'right', label: 'Dir. →' },
 ];
 
+// With the text beside it, the image floats on one side of the page: there is no center.
+const FLOATING_IMAGE_ALIGNMENT_OPTIONS = IMAGE_ALIGNMENT_OPTIONS.filter((option) => option.value !== 'center');
+
 const TEXT_PLACEMENT_OPTIONS: { value: TextPlacement; label: string }[] = [
-  { value: 'below', label: '⬇ Texto abaixo' },
-  { value: 'above', label: '⬆ Texto acima' },
+  { value: 'below', label: '⬇ Abaixo' },
+  { value: 'above', label: '⬆ Acima' },
+  { value: 'beside', label: '↔ Ao lado' },
 ];
 
 const ALIGNMENT_ICON_BARS = [18, 11, 18, 11];
@@ -92,6 +101,8 @@ const ALIGNMENT_ICON_JUSTIFY: Record<ParagraphAlignment, 'flex-start' | 'center'
 export function BlockActionPanel({
   selection,
   isBusy,
+  showHint,
+  onDismissHint,
   loadBlockDetails,
   onDraftChange,
   onInsert,
@@ -263,13 +274,20 @@ export function BlockActionPanel({
   }
 
   if (!selection) {
+	if (!showHint) {
+	  return null;
+	}
 	return (
-	  <View style={[styles.panel, styles.hintPanel, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
-		<Text style={[styles.hint, { color: colors.textSecondary }]}>
+	  <Dismissible
+		closeLabel="Fechar dica"
+		onDismiss={onDismissHint}
+		style={[styles.panel, styles.hintPanel, { backgroundColor: colors.surface, borderTopColor: colors.border }]}
+	  >
+		<Text style={[styles.hint, styles.flex, { color: colors.textSecondary }]}>
 		  👆 Toque em uma linha em branco ou num espaço vazio da página para escrever ali. Toque em um parágrafo para
 		  inserir, editar ou excluir.
 		</Text>
-	  </View>
+	  </Dismissible>
 	);
   }
 
@@ -277,6 +295,9 @@ export function BlockActionPanel({
 	try {
 	  const picked = await pickImage(source);
 	  if (picked) {
+		// Leaves room for the image options instead of the keyboard.
+		inputRef.current?.blur();
+		Keyboard.dismiss();
 		setRotation(0);
 		setSourceImage(picked);
 	  }
@@ -284,6 +305,16 @@ export function BlockActionPanel({
 	  showError('Não foi possível usar a imagem', error);
 	}
   };
+
+  const handleTextPlacementChange = (next: TextPlacement) => {
+	setTextPlacement(next);
+	if (next === 'beside') {
+	  setImageAlignment((current) => (current === 'center' ? 'left' : current));
+	  setImageWidthPercent(fitWidthForTextBeside);
+	}
+  };
+
+  const isTextBeside = textPlacement === 'beside' && text.trim().length > 0;
 
   const handleInsert = () => {
 	onInsert({
@@ -503,7 +534,7 @@ export function BlockActionPanel({
 				onChange={setImageWidthPercent}
 			  />
 			  <SegmentedControl
-				options={IMAGE_ALIGNMENT_OPTIONS}
+				options={isTextBeside ? FLOATING_IMAGE_ALIGNMENT_OPTIONS : IMAGE_ALIGNMENT_OPTIONS}
 				value={imageAlignment}
 				disabled={isBusy}
 				onChange={setImageAlignment}
@@ -511,12 +542,17 @@ export function BlockActionPanel({
 			</View>
 		  </View>
 		  {text.trim() ? (
-			<SegmentedControl
-			  options={TEXT_PLACEMENT_OPTIONS}
-			  value={textPlacement}
-			  disabled={isBusy}
-			  onChange={setTextPlacement}
-			/>
+			<View style={styles.row}>
+			  <Text style={[styles.placementLabel, { color: colors.textMuted }]}>Texto</Text>
+			  <View style={styles.flex}>
+				<SegmentedControl
+				  options={TEXT_PLACEMENT_OPTIONS}
+				  value={textPlacement}
+				  disabled={isBusy}
+				  onChange={handleTextPlacementChange}
+				/>
+			  </View>
+			</View>
 		  ) : null}
 		</View>
 	  ) : null}
@@ -801,6 +837,10 @@ const styles = StyleSheet.create({
   imageSizeValue: {
 	fontSize: 15,
 	fontWeight: '800',
+  },
+  placementLabel: {
+	fontSize: 12,
+	fontWeight: '700',
   },
   alignButton: {
 	width: 40,

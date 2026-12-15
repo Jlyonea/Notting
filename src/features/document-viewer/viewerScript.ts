@@ -21,6 +21,9 @@ export function createViewerScript(markerPrefix: string): string {
   var DRAFT_TARGET_CLASSES = ['notting-draft-delete', 'notting-draft-replaced', 'notting-draft-blank'];
   var INSERT_MARK_CLASSES = ['notting-insert-before', 'notting-insert-after'];
   var HIGHLIGHT_COLORS = { yellow: '#ffff00', green: '#00ff00', cyan: '#00ffff', magenta: '#ff00ff' };
+  // About 0.125 inch, the space Word leaves between a floating image and the text beside it.
+  var FLOAT_LEFT_MARGIN = '0 12px 6px 0';
+  var FLOAT_RIGHT_MARGIN = '0 0 6px 12px';
   var FIT_ZOOM = ${FIT_ZOOM};
   var MIN_ZOOM = ${MIN_ZOOM};
   var MAX_ZOOM = ${MAX_ZOOM};
@@ -68,6 +71,32 @@ export function createViewerScript(markerPrefix: string): string {
 	  var block = findBlockElement(marker);
 	  if (block && !isNaN(index) && !block.hasAttribute(BLOCK_INDEX_ATTRIBUTE)) {
 		block.setAttribute(BLOCK_INDEX_ATTRIBUTE, String(index));
+	  }
+	}
+  }
+
+  // docx-preview floats images that have text beside them, but ignores the space around them and the
+  // break at the end of the paragraph that sends the next blocks below the image (w:clear).
+  function fixFloatingImages() {
+	var paragraphs = container.querySelectorAll('p');
+	for (var i = 0; i < paragraphs.length; i++) {
+	  var paragraph = paragraphs[i];
+	  var hasFloatingImage = false;
+	  var drawings = paragraph.querySelectorAll('div');
+	  for (var j = 0; j < drawings.length; j++) {
+		var side = drawings[j].style.cssFloat;
+		if (side === 'left' || side === 'right') {
+		  hasFloatingImage = true;
+		  drawings[j].style.margin = side === 'left' ? FLOAT_LEFT_MARGIN : FLOAT_RIGHT_MARGIN;
+		}
+	  }
+	  var elements = paragraph.querySelectorAll('*');
+	  var last = elements[elements.length - 1];
+	  if (hasFloatingImage && last && last.tagName === 'BR') {
+		var clearer = document.createElement('span');
+		clearer.style.display = 'block';
+		clearer.style.clear = 'both';
+		last.parentNode.insertBefore(clearer, last.nextSibling);
 	  }
 	}
   }
@@ -264,6 +293,7 @@ export function createViewerScript(markerPrefix: string): string {
 	  renderComments: false
 	}).then(function () {
 	  indexBlocks();
+	  fixFloatingImages();
 	  fitToWidth();
 	  scrollToBlock(focusBlockIndex);
 	  if (searchQuery) {
@@ -462,6 +492,15 @@ export function createViewerScript(markerPrefix: string): string {
 	  paragraph.appendChild(span);
 	}
 	var parts = draft.textPlacement === 'above' ? [paragraph, image] : [image, paragraph];
+	if (draft.textPlacement === 'beside' && image && paragraph) {
+	  // Same layout as the saved Word file: the image floats and the text flows next to it.
+	  var side = draft.imageAlignment === 'right' ? 'right' : 'left';
+	  image.style.cssFloat = side;
+	  image.style.margin = side === 'left' ? FLOAT_LEFT_MARGIN : FLOAT_RIGHT_MARGIN;
+	  var clearer = document.createElement('div');
+	  clearer.style.clear = 'both';
+	  parts.push(clearer);
+	}
 	parts.forEach(function (part) {
 	  if (part) {
 		element.appendChild(part);

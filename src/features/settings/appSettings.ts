@@ -4,9 +4,15 @@ export interface AppSettings {
   themePreference: ThemePreference;
   /** True once the welcome screen that asks for the permissions was shown. */
   hasSeenPermissionsIntro: boolean;
+  /** True once the user closed the "tap an empty line" hint of the editor. */
+  hasDismissedTapHint: boolean;
 }
 
-export const DEFAULT_SETTINGS: AppSettings = { themePreference: 'system', hasSeenPermissionsIntro: false };
+export const DEFAULT_SETTINGS: AppSettings = {
+  themePreference: 'system',
+  hasSeenPermissionsIntro: false,
+  hasDismissedTapHint: false,
+};
 
 const THEME_PREFERENCES: ThemePreference[] = ['system', 'light', 'dark'];
 
@@ -43,12 +49,13 @@ export function parseSettings(json: string): AppSettings {
 	if (typeof parsed !== 'object' || parsed === null) {
 	  return DEFAULT_SETTINGS;
 	}
-	const { themePreference, hasSeenPermissionsIntro } = parsed as Record<string, unknown>;
+	const { themePreference, hasSeenPermissionsIntro, hasDismissedTapHint } = parsed as Record<string, unknown>;
 	return {
 	  themePreference: THEME_PREFERENCES.includes(themePreference as ThemePreference)
 		? (themePreference as ThemePreference)
 		: DEFAULT_SETTINGS.themePreference,
 	  hasSeenPermissionsIntro: hasSeenPermissionsIntro === true,
+	  hasDismissedTapHint: hasDismissedTapHint === true,
 	};
   } catch {
 	return DEFAULT_SETTINGS;

@@ -40,9 +40,23 @@ export interface ImageParagraphOptions {
   alignment?: ParagraphAlignment;
 }
 
+/** Side of the text column where a floating image sits; the text flows on the other side. */
+export type FloatingImageSide = 'left' | 'right';
+
+export interface FloatingImageOptions {
+  relationshipId: string;
+  drawingId: number;
+  extent: ImageExtent;
+  side: FloatingImageSide;
+}
+
 const EMUS_PER_PIXEL = 9525;
 const EMUS_PER_TWIP = 635;
 const DEFAULT_MAX_WIDTH_EMU = 5486400;
+/** Space between a floating image and the text beside it (0.125 inch, the Word default). */
+const FLOATING_TEXT_DISTANCE_EMU = '114300';
+/** Base z-order Word uses for floating drawings; each drawing id gets its own value. */
+const BASE_RELATIVE_HEIGHT = 251658240;
 const CONTENT_TYPES_PATH = '[Content_Types].xml';
 
 const IMAGE_CONTENT_TYPES: Record<ImageExtension, string> = {
@@ -164,6 +178,66 @@ export async function getNextDrawingId(docxPackage: DocxPackage): Promise<number
 
 export function createImageParagraph(document: Document, options: ImageParagraphOptions): Element {
   const { relationshipId, drawingId, extent, alignment = 'center' } = options;
+  const inline = createElement(document, 'wp:inline', { distT: '0', distB: '0', distL: '0', distR: '0' }, [
+	createElement(document, 'wp:extent', { cx: String(extent.cx), cy: String(extent.cy) }),
+	createElement(document, 'wp:effectExtent', { l: '0', t: '0', r: '0', b: '0' }),
+	...createPictureElements(document, relationshipId, drawingId, extent),
+  ]);
+
+  const paragraphProperties = createParagraphProperties(document, alignment);
+  const run = createElement(document, 'w:r', {}, [createElement(document, 'w:drawing', {}, [inline])]);
+  return createElement(document, 'w:p', {}, paragraphProperties ? [paragraphProperties, run] : [run]);
+}
+
+/**
+ * Creates a run with an image that floats on one side of the column with square text wrapping,
+ * so the text of the same paragraph flows beside it. The image top is aligned with the paragraph top.
+ */
+export function createFloatingImageRun(document: Document, options: FloatingImageOptions): Element {
+  const { relationshipId, drawingId, extent, side } = options;
+  const anchor = createElement(
+	document,
+	'wp:anchor',
+	{
+	  distT: '0',
+	  distB: '0',
+	  distL: FLOATING_TEXT_DISTANCE_EMU,
+	  distR: FLOATING_TEXT_DISTANCE_EMU,
+	  simplePos: '0',
+	  relativeHeight: String(BASE_RELATIVE_HEIGHT + drawingId),
+	  behindDoc: '0',
+	  locked: '0',
+	  layoutInCell: '1',
+	  allowOverlap: '1',
+	},
+	[
+	  createElement(document, 'wp:simplePos', { x: '0', y: '0' }),
+	  createElement(document, 'wp:positionH', { relativeFrom: 'column' }, [createTextElement(document, 'wp:align', side)]),
+	  createElement(document, 'wp:positionV', { relativeFrom: 'paragraph' }, [
+		createTextElement(document, 'wp:posOffset', '0'),
+	  ]),
+	  createElement(document, 'wp:extent', { cx: String(extent.cx), cy: String(extent.cy) }),
+	  createElement(document, 'wp:effectExtent', { l: '0', t: '0', r: '0', b: '0' }),
+	  createElement(document, 'wp:wrapSquare', { wrapText: 'bothSides' }),
+	  ...createPictureElements(document, relationshipId, drawingId, extent),
+	],
+  );
+  return createElement(document, 'w:r', {}, [createElement(document, 'w:drawing', {}, [anchor])]);
+}
+
+function createTextElement(document: Document, qualifiedName: string, text: string): Element {
+  const element = createElement(document, qualifiedName);
+  element.appendChild(document.createTextNode(text));
+  return element;
+}
+
+/** The elements shared by inline and floating drawings, after the wrapping settings (docPr, frame locks, picture). */
+function createPictureElements(
+  document: Document,
+  relationshipId: string,
+  drawingId: number,
+  extent: ImageExtent,
+): Element[] {
   const extentAttributes = { cx: String(extent.cx), cy: String(extent.cy) };
   const pictureName = `Picture ${drawingId}`;
 
@@ -185,19 +259,13 @@ export function createImageParagraph(document: Document, options: ImageParagraph
 	]),
   ]);
 
-  const inline = createElement(document, 'wp:inline', { distT: '0', distB: '0', distL: '0', distR: '0' }, [
-	createElement(document, 'wp:extent', extentAttributes),
-	createElement(document, 'wp:effectExtent', { l: '0', t: '0', r: '0', b: '0' }),
+  return [
 	createElement(document, 'wp:docPr', { id: String(drawingId), name: pictureName }),
 	createElement(document, 'wp:cNvGraphicFramePr', {}, [
 	  createElement(document, 'a:graphicFrameLocks', { noChangeAspect: '1' }),
 	]),
 	createElement(document, 'a:graphic', {}, [createElement(document, 'a:graphicData', { uri: PICTURE_NS }, [picture])]),
-  ]);
-
-  const paragraphProperties = createParagraphProperties(document, alignment);
-  const run = createElement(document, 'w:r', {}, [createElement(document, 'w:drawing', {}, [inline])]);
-  return createElement(document, 'w:p', {}, paragraphProperties ? [paragraphProperties, run] : [run]);
+  ];
 }
 
 function createUniqueMediaFileName(zip: JSZip, directory: string, extension: ImageExtension): string {

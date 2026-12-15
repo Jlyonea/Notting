@@ -7,6 +7,7 @@ import { findElements, getChildElements } from './xml';
 
 const TABLE_XML = '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>';
 const DRAWING_RUN_XML = '<w:r><w:drawing><wp:inline><w:t>inside image</w:t></wp:inline></w:drawing></w:r>';
+const CLEARING_BREAK_RUN_XML = '<w:r><w:br w:type="textWrapping" w:clear="all"/></w:r>';
 
 async function readBlocks(data: Uint8Array) {
   const { document } = await loadDocxPackage(data);
@@ -33,6 +34,12 @@ describe('getBlockDetails', () => {
 	);
 
 	expect((await getBlockDetails(data, 0)).text).toBe('BeforeAfter');
+  });
+
+  it('should not show the break that clears a floating image as a new line', async () => {
+	const data = await createTestDocx(`<w:p>${DRAWING_RUN_XML}<w:r><w:t>Beside</w:t></w:r>${CLEARING_BREAK_RUN_XML}</w:p>`);
+
+	expect((await getBlockDetails(data, 0)).text).toBe('Beside');
   });
 
   it('should not allow editing when the block is a table', async () => {
@@ -79,6 +86,20 @@ describe('replaceParagraphText', () => {
 	const paragraph = (await readBlocks(result.data))[0];
 	expect(findElements(paragraph, WORD_NS, 'drawing')).toHaveLength(1);
 	expect(findElements(paragraph, WORD_NS, 't').map((text) => text.textContent)).toEqual(['New', 'inside image']);
+  });
+
+  it('should keep the break that clears a floating image when the text beside it is replaced', async () => {
+	const data = await createTestDocx(
+	  `<w:p>${DRAWING_RUN_XML}<w:r><w:t>Old</w:t></w:r>${CLEARING_BREAK_RUN_XML}</w:p>`,
+	);
+
+	const result = await replaceParagraphText(data, 0, 'New');
+
+	const runs = findElements((await readBlocks(result.data))[0], WORD_NS, 'r');
+	expect(runs).toHaveLength(3);
+	expect(findElements(runs[0], WORD_NS, 'drawing')).toHaveLength(1);
+	expect(runs[1].textContent).toBe('New');
+	expect(findElements(runs[2], WORD_NS, 'br')[0].getAttributeNS(WORD_NS, 'clear')).toBe('all');
   });
 
   it('should use the paragraph mark formatting when the paragraph has no text', async () => {

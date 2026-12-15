@@ -1,6 +1,7 @@
 import {
   calculateOutputSize,
   clampImageWidthPercent,
+  fitWidthForTextBeside,
   MAX_IMAGE_WIDTH_PERCENT,
   MIN_IMAGE_WIDTH_PERCENT,
   resolveOutputExtension,
@@ -59,6 +60,18 @@ describe('clampImageWidthPercent', () => {
 
   it('falls back to the full width when the value is not a number', () => {
 	expect(clampImageWidthPercent(Number.NaN)).toBe(100);
+  });
+});
+
+describe('fitWidthForTextBeside', () => {
+  it('should reduce a wide image so the text beside it has room', () => {
+	expect(fitWidthForTextBeside(100)).toBe(40);
+	expect(fitWidthForTextBeside(61)).toBe(40);
+  });
+
+  it('should keep the width when the image is already narrow', () => {
+	expect(fitWidthForTextBeside(60)).toBe(60);
+	expect(fitWidthForTextBeside(25)).toBe(25);
   });
 });
 

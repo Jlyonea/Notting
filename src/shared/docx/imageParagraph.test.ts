@@ -2,6 +2,7 @@ import { loadDocxPackage, readXmlPart } from './docxPackage';
 import {
   addImagePart,
   calculateImageExtent,
+  createFloatingImageRun,
   createImageParagraph,
   getMaxImageWidthEmu,
   getNextDrawingId,
@@ -16,7 +17,7 @@ import {
   WORD_NS,
 } from './namespaces';
 import { createTestDocx, paragraphXml, TEST_PNG_BYTES, TEST_SECTION_PROPERTIES } from './testing/createTestDocx';
-import { findElements, findFirstElement, parseXml, serializeXml } from './xml';
+import { findElements, findFirstElement, getChildElements, parseXml, serializeXml } from './xml';
 
 describe('imageParagraph', () => {
   describe('resolveImageExtension', () => {
@@ -156,6 +157,35 @@ describe('imageParagraph', () => {
 	  });
 
 	  expect(findElements(paragraph, WORD_NS, 'jc')[0].getAttributeNS(WORD_NS, 'val')).toBe('right');
+	});
+  });
+
+  describe('createFloatingImageRun', () => {
+	it('should create an anchored drawing with square wrapping in schema order when the image floats', () => {
+	  const document = parseXml(`<w:document xmlns:w="${WORD_NS}"><w:body/></w:document>`);
+
+	  const run = createFloatingImageRun(document, {
+		relationshipId: 'rId7',
+		drawingId: 3,
+		extent: { cx: 100, cy: 50 },
+		side: 'left',
+	  });
+
+	  const anchor = findElements(run, WORD_DRAWING_NS, 'anchor')[0];
+	  expect(getChildElements(anchor).map((child) => child.localName)).toEqual([
+		'simplePos',
+		'positionH',
+		'positionV',
+		'extent',
+		'effectExtent',
+		'wrapSquare',
+		'docPr',
+		'cNvGraphicFramePr',
+		'graphic',
+	  ]);
+	  expect(findElements(anchor, WORD_DRAWING_NS, 'align')[0].textContent).toBe('left');
+	  expect(anchor.getAttribute('behindDoc')).toBe('0');
+	  expect(findElements(anchor, WORD_DRAWING_NS, 'docPr')[0].getAttribute('id')).toBe('3');
 	});
   });
 });

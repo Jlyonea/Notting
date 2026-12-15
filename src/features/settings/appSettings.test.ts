@@ -37,7 +37,7 @@ describe('appSettings', () => {
 
   describe('parseSettings', () => {
 	it('should return the saved settings when the file was written by the app', () => {
-	  const settings = { themePreference: 'dark' as const, hasSeenPermissionsIntro: true };
+	  const settings = { themePreference: 'dark' as const, hasSeenPermissionsIntro: true, hasDismissedTapHint: true };
 
 	  expect(parseSettings(serializeSettings(settings))).toEqual(settings);
 	});
@@ -46,6 +46,7 @@ describe('appSettings', () => {
 	  expect(parseSettings('{"themePreference":"light"}')).toEqual({
 		themePreference: 'light',
 		hasSeenPermissionsIntro: false,
+		hasDismissedTapHint: false,
 	  });
 	});
 

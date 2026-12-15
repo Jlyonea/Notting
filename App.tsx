@@ -118,6 +118,8 @@ function NottingApp() {
   const [hasSessionRecovery, setHasSessionRecovery] = useState(false);
   // Null until the settings are read, so the library does not flash before the first-launch screen.
   const [showPermissionsIntro, setShowPermissionsIntro] = useState<boolean | null>(null);
+  // Hidden until the settings are read, so a closed hint never flashes on start.
+  const [showTapHint, setShowTapHint] = useState(false);
   // Id of the document whose recovery copy was written in this session (the app went to the background).
   const sessionRecoveryRef = useRef<string | null>(null);
   // Changes the user chose to discard; they stay in state until the next document opens and must not be recovered.
@@ -154,7 +156,10 @@ function NottingApp() {
 
   useEffect(() => {
 	readSettings()
-	  .then((settings) => setShowPermissionsIntro(!settings.hasSeenPermissionsIntro))
+	  .then((settings) => {
+		setShowPermissionsIntro(!settings.hasSeenPermissionsIntro);
+		setShowTapHint(!settings.hasDismissedTapHint);
+	  })
 	  .catch((error: unknown) => {
 		console.warn('Could not read the settings.', error);
 		setShowPermissionsIntro(false);
@@ -169,6 +174,13 @@ function NottingApp() {
 	setShowPermissionsIntro(false);
 	updateSettings({ hasSeenPermissionsIntro: true }).catch((error: unknown) =>
 	  console.warn('Could not save the permissions intro flag.', error),
+	);
+  };
+
+  const handleDismissTapHint = () => {
+	setShowTapHint(false);
+	updateSettings({ hasDismissedTapHint: true }).catch((error: unknown) =>
+	  console.warn('Could not save the tap hint flag.', error),
 	);
   };
 
@@ -730,6 +742,8 @@ function NottingApp() {
 		  <BlockActionPanel
 			selection={selection}
 			isBusy={isBusy}
+			showHint={showTapHint}
+			onDismissHint={handleDismissTapHint}
 			loadBlockDetails={loadBlockDetails}
 			onDraftChange={setDraft}
 			onInsert={handleInsert}

@@ -36,6 +36,7 @@ const KEPT_PARAGRAPH_CHILDREN = [
 const MEDIA_ELEMENTS = ['drawing', 'pict', 'object'];
 const SKIPPED_TEXT_CONTAINERS = ['pPr', 'rPr', 'drawing', 'pict', 'object', 'txbxContent'];
 const TEXT_ELEMENTS = ['t', 'tab', 'br', 'cr'];
+const CLEARING_BREAK_VALUES = ['left', 'right', 'all'];
 const NON_RUN_PROPERTIES = ['ins', 'del', 'moveFrom', 'moveTo', 'rPrChange'];
 
 export async function getBlockDetails(data: Uint8Array, blockIndex: number): Promise<BlockDetails> {
@@ -81,7 +82,9 @@ export function extractParagraphText(paragraph: Element): string {
 		return;
 	  }
 	  if (node.localName === 'br' || node.localName === 'cr') {
-		text += '\n';
+		if (!isClearingBreak(node)) {
+		  text += '\n';
+		}
 		return;
 	  }
 	}
@@ -109,6 +112,10 @@ export async function replaceParagraphText(data: Uint8Array, blockIndex: number,
   const removed: Element[] = [];
   for (const child of getChildElements(paragraph)) {
 	if (child.namespaceURI === WORD_NS && KEPT_PARAGRAPH_CHILDREN.includes(child.localName ?? '')) {
+	  continue;
+	}
+	if (isClearingBreakRun(child)) {
+	  // Layout, not text: keeps the next blocks below a floating image.
 	  continue;
 	}
 	if (containsMedia(child)) {
@@ -206,8 +213,26 @@ function isInsideMedia(element: Element, root: Element): boolean {
 
 function removeTextOutsideMedia(root: Element): void {
   TEXT_ELEMENTS.flatMap((name) => findElements(root, WORD_NS, name))
-	.filter((element) => !isInsideMedia(element, root))
+	.filter((element) => !isInsideMedia(element, root) && !isClearingBreak(element))
 	.forEach((element) => element.parentNode?.removeChild(element));
+}
+
+/** A line break that moves the text below floating images (w:clear left, right or all). */
+function isClearingBreak(element: Element): boolean {
+  return (
+	element.namespaceURI === WORD_NS &&
+	element.localName === 'br' &&
+	CLEARING_BREAK_VALUES.includes(element.getAttributeNS(WORD_NS, 'clear') ?? '')
+  );
+}
+
+/** A run that only holds clearing breaks (and its formatting). */
+function isClearingBreakRun(element: Element): boolean {
+  if (element.namespaceURI !== WORD_NS || element.localName !== 'r') {
+	return false;
+  }
+  const content = getChildElements(element).filter((child) => !(child.namespaceURI === WORD_NS && child.localName === 'rPr'));
+  return content.length > 0 && content.every(isClearingBreak);
 }
 
 function findTemplateRunProperties(paragraph: Element): Element | null {

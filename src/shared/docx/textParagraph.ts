@@ -70,6 +70,13 @@ export function createTextRun(document: Document, text: string, runProperties: E
 }
 
 /**
+ * Creates a run with a line break that moves what follows below any floating image (w:clear="all").
+ */
+export function createClearingBreakRun(document: Document): Element {
+  return createElement(document, 'w:r', {}, [createElement(document, 'w:br', { 'w:type': 'textWrapping', 'w:clear': 'all' })]);
+}
+
+/**
  * Creates the paragraph properties with the alignment, or null when no alignment is given (the style decides).
  */
 export function createParagraphProperties(document: Document, alignment: ParagraphAlignment | undefined): Element | null {

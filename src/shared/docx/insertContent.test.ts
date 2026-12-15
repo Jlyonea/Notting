@@ -87,6 +87,58 @@ describe('insertContent', () => {
 	expect(findElements(blocks[2], WORD_NS, 'jc')[0].getAttributeNS(WORD_NS, 'val')).toBe('right');
   });
 
+  it('should put a floating image and the text in one paragraph when the text placement is beside', async () => {
+	const data = await createTestDocx(paragraphXml('First') + paragraphXml('Next') + TEST_SECTION_PROPERTIES);
+
+	const result = await insertContent(data, {
+	  blockIndex: 0,
+	  position: 'after',
+	  text: 'Caption',
+	  textPlacement: 'beside',
+	  image: { ...TEST_IMAGE, alignment: 'right' },
+	});
+
+	const { document } = await loadDocxPackage(result.data);
+	const blocks = getBodyBlocks(document);
+	expect(blocks).toHaveLength(3);
+	expect(blocks[2].textContent).toBe('Next');
+	expect(findElements(blocks[1], WORD_NS, 't').map((text) => text.textContent)).toEqual(['Caption']);
+	expect(findElements(blocks[1], WORD_DRAWING_NS, 'inline')).toHaveLength(0);
+	expect(findElements(blocks[1], WORD_DRAWING_NS, 'anchor')).toHaveLength(1);
+	expect(findElements(blocks[1], WORD_DRAWING_NS, 'align')[0].textContent).toBe('right');
+	const runs = getChildElements(blocks[1]).filter((child) => child.localName === 'r');
+	expect(findElements(runs[0], WORD_DRAWING_NS, 'anchor')).toHaveLength(1);
+	expect(findElements(runs[1], WORD_NS, 't')[0].textContent).toBe('Caption');
+	const lastBreak = findElements(runs[2], WORD_NS, 'br')[0];
+	expect(lastBreak.getAttributeNS(WORD_NS, 'clear')).toBe('all');
+  });
+
+  it('should float a centered image on the left when the text placement is beside', async () => {
+	const data = await createTestDocx(paragraphXml('First') + TEST_SECTION_PROPERTIES);
+
+	const result = await insertContent(data, {
+	  blockIndex: 0,
+	  position: 'after',
+	  text: 'Caption',
+	  textPlacement: 'beside',
+	  image: { ...TEST_IMAGE, alignment: 'center' },
+	});
+
+	const { document } = await loadDocxPackage(result.data);
+	expect(findElements(getBodyBlocks(document)[1], WORD_DRAWING_NS, 'align')[0].textContent).toBe('left');
+  });
+
+  it('should insert an inline image when the text placement is beside but there is no text', async () => {
+	const data = await createTestDocx(paragraphXml('First') + TEST_SECTION_PROPERTIES);
+
+	const result = await insertContent(data, { blockIndex: 0, position: 'after', textPlacement: 'beside', image: TEST_IMAGE });
+
+	const { document } = await loadDocxPackage(result.data);
+	const blocks = getBodyBlocks(document);
+	expect(blocks).toHaveLength(2);
+	expect(findElements(blocks[1], WORD_DRAWING_NS, 'inline')).toHaveLength(1);
+  });
+
   it('should replace the blank line with the text when replaceBlank is set on an empty paragraph', async () => {
     const data = await createTestDocx(paragraphXml('First') + '<w:p/>' + paragraphXml('Second') + TEST_SECTION_PROPERTIES);
 

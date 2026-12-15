@@ -22,8 +22,12 @@ at the chosen point and save it back as `.docx` (opens in Word), without needing
   view for empty lines and empty page areas, with "Mais ações" for the full panel), formatting (bold, a text alignment
   button that cycles center/right/left, plus a 🎨 button that opens the text color and highlight options, on the same
   row as the 📎 button that offers camera or gallery), photo adjustment (native crop, rotate, width from 10% to 100% of
-  the page with a slider, left/center/right alignment, text above or below the image, resized to at most 1600 px) and
-  undo/redo history (last 20 steps, in memory, cleared when switching documents).
+  the page with a slider, left/center/right alignment, text above, below or beside the image, resized to at most
+  1600 px; the keyboard closes once the image is attached) and undo/redo history (last 20 steps, in memory, cleared
+  when switching documents). Text beside the image is one paragraph with a floating image (`wp:anchor`, square
+  wrapping, left or right) and a final break with `w:clear="all"`, so the next blocks start below the image; editing
+  that paragraph keeps the image and the break. The "tap an empty line" hint and the status messages under the
+  toolbar close with ✕ or a swipe to the right (the hint stays closed; a status comes back when its text changes).
 - `src/features/search`: search bar inside the document (match counter, previous/next).
 - `src/features/save-share`: editor toolbar, "Save as" into a folder chosen by the user and share (Word, Drive,
   WhatsApp...).

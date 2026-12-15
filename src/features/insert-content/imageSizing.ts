@@ -22,6 +22,18 @@ export function toImageWidthRatio(percent: number): number {
   return clampImageWidthPercent(percent) / 100;
 }
 
+/** Above this width there is too little room for text beside the image. */
+export const MAX_WIDTH_PERCENT_WITH_TEXT_BESIDE = 60;
+export const DEFAULT_WIDTH_PERCENT_WITH_TEXT_BESIDE = 40;
+
+/**
+ * Width suggested when the user puts the text beside the image: a wide image is reduced so the text has room;
+ * a width the user already made narrow is kept.
+ */
+export function fitWidthForTextBeside(percent: number): number {
+  return percent > MAX_WIDTH_PERCENT_WITH_TEXT_BESIDE ? DEFAULT_WIDTH_PERCENT_WITH_TEXT_BESIDE : percent;
+}
+
 export const MAX_IMAGE_SIDE_PX = 1600;
 
 export interface ImageSize {
