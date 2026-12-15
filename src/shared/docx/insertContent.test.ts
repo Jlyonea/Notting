@@ -1,7 +1,7 @@
 import { getBodyBlocks } from './bodyBlocks';
 import { getBody, loadDocxPackage } from './docxPackage';
 import { insertContent } from './insertContent';
-import { WORD_DRAWING_NS } from './namespaces';
+import { WORD_DRAWING_NS, WORD_NS } from './namespaces';
 import { createTestDocx, paragraphXml, TEST_PNG_BYTES, TEST_SECTION_PROPERTIES } from './testing/createTestDocx';
 import { findElements, getChildElements } from './xml';
 
@@ -50,6 +50,55 @@ describe('insertContent', () => {
 	expect(blocks).toHaveLength(3);
 	expect(findElements(blocks[1], WORD_DRAWING_NS, 'inline')).toHaveLength(1);
 	expect(blocks[2].textContent).toBe('Caption');
+  });
+
+  it('should replace the blank line with the text when replaceBlank is set on an empty paragraph', async () => {
+    const data = await createTestDocx(paragraphXml('First') + '<w:p/>' + paragraphXml('Second') + TEST_SECTION_PROPERTIES);
+
+    const result = await insertContent(data, { blockIndex: 1, position: 'after', text: 'Note', replaceBlank: true });
+
+    expect(await readBlockTexts(result.data)).toEqual(['First', 'Note', 'Second']);
+    expect(result.firstInsertedIndex).toBe(1);
+  });
+
+  it('should replace the blank line with the image and the text when both are provided', async () => {
+    const data = await createTestDocx('<w:p/>' + paragraphXml('Second') + TEST_SECTION_PROPERTIES);
+
+    const result = await insertContent(data, {
+      blockIndex: 0,
+      position: 'after',
+      text: 'Caption',
+      image: TEST_IMAGE,
+      replaceBlank: true,
+    });
+
+    const { document } = await loadDocxPackage(result.data);
+    const blocks = getBodyBlocks(document);
+    expect(blocks).toHaveLength(3);
+    expect(findElements(blocks[0], WORD_DRAWING_NS, 'inline')).toHaveLength(1);
+    expect(blocks.map((block) => block.textContent ?? '').slice(1)).toEqual(['Caption', 'Second']);
+    expect(result.firstInsertedIndex).toBe(0);
+  });
+
+  it('should keep the selected paragraph when replaceBlank is set but the paragraph has text', async () => {
+    const data = await createTestDocx(paragraphXml('First') + paragraphXml('Second'));
+
+    const result = await insertContent(data, { blockIndex: 0, position: 'after', text: 'Note', replaceBlank: true });
+
+    expect(await readBlockTexts(result.data)).toEqual(['First', 'Note', 'Second']);
+    expect(result.firstInsertedIndex).toBe(1);
+  });
+
+  it('should keep a page break line when replaceBlank is set on it', async () => {
+    const data = await createTestDocx('<w:p><w:r><w:br w:type="page"/></w:r></w:p>' + paragraphXml('Second'));
+
+    const result = await insertContent(data, { blockIndex: 0, position: 'after', text: 'Note', replaceBlank: true });
+
+    const { document } = await loadDocxPackage(result.data);
+    const blocks = getBodyBlocks(document);
+    expect(blocks).toHaveLength(3);
+    expect(findElements(blocks[0], WORD_NS, 'br')).toHaveLength(1);
+    expect(result.firstInsertedIndex).toBe(1);
   });
 
   it('should throw when the block index is out of range', async () => {

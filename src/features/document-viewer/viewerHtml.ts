@@ -11,6 +11,8 @@ const VIEWER_STYLES = `
   .docx-wrapper > section.docx { margin-left: auto !important; margin-right: auto !important; margin-bottom: 12px !important; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25) !important; }
   [data-notting-index] { cursor: pointer; }
   .notting-selected { outline: 3px solid #1e88e5; outline-offset: 2px; background-color: rgba(30, 136, 229, 0.08); }
+  .notting-insert-after { box-shadow: 0 4px 0 -1px #1e88e5; }
+  .notting-insert-before { box-shadow: 0 -4px 0 -1px #1e88e5; }
   mark.notting-match { background: #fff176; color: inherit; padding: 0; border-radius: 2px; }
   mark.notting-match-current { background: #ffb74d; box-shadow: 0 0 0 2px #e65100; }
   .notting-draft { margin: 6px 0; padding: 6px 8px; border: 2px dashed #1e88e5; border-radius: 6px; background: rgba(30, 136, 229, 0.06); }
@@ -19,7 +21,10 @@ const VIEWER_STYLES = `
   .notting-draft-image { display: block; max-width: 100%; height: auto; }
   .notting-draft-delete { outline: 3px solid #e53935 !important; background-color: rgba(229, 57, 53, 0.12) !important; text-decoration: line-through; opacity: 0.6; }
   .notting-draft-replaced { text-decoration: line-through; opacity: 0.35; }
+  .notting-draft-blank { display: none !important; }
   body.notting-capturing .notting-selected { outline: none; background-color: transparent; }
+  body.notting-capturing .notting-insert-after, body.notting-capturing .notting-insert-before { box-shadow: none; }
+  body.notting-capturing .notting-draft-blank { display: block !important; }
   body.notting-capturing .notting-draft { display: none; }
   body.notting-capturing mark.notting-match { background: transparent; box-shadow: none; }
   body.notting-capturing .notting-draft-delete, body.notting-capturing .notting-draft-replaced { outline: none !important; background-color: transparent !important; text-decoration: none; opacity: 1; }

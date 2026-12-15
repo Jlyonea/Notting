@@ -7,7 +7,7 @@ import { AppButton } from '../../shared/ui/AppButton';
 import { IconButton } from '../../shared/ui/IconButton';
 import { SPACING } from '../../shared/ui/theme';
 import { useTheme } from '../../shared/ui/themeContext';
-import { THEME_PREFERENCE_LABELS } from '../settings/appSettings';
+import { THEME_TOGGLE_LABELS } from '../settings/appSettings';
 
 interface EditorToolbarProps {
   fileName: string;
@@ -50,9 +50,9 @@ export function EditorToolbar({
   onOpenVersions,
   onClose,
 }: EditorToolbarProps) {
-  const { theme, preference, cyclePreference } = useTheme();
+  const { theme, toggleScheme } = useTheme();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const themeLabel = THEME_PREFERENCE_LABELS[preference];
+  const themeLabel = THEME_TOGGLE_LABELS[theme.scheme];
 
   const menuItems: ActionMenuItem[] = [
 	{ key: 'saveAs', icon: '📁', label: 'Salvar como', description: 'Escolher uma pasta do celular', disabled: isBusy, onPress: onSaveAs },
@@ -66,7 +66,7 @@ export function EditorToolbar({
 	  disabled: isBusy,
 	  onPress: onOpenVersions,
 	},
-	{ key: 'theme', icon: themeLabel.icon, label: themeLabel.label, description: 'Toque para trocar', onPress: cyclePreference },
+	{ key: 'theme', icon: themeLabel.icon, label: themeLabel.label, description: 'A escolha fica salva', onPress: toggleScheme },
 	{ key: 'close', icon: '✖', label: 'Fechar documento', tone: 'danger', disabled: isBusy, onPress: onClose },
   ];
 

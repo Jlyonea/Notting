@@ -4,7 +4,7 @@ import { AppButton } from '../../shared/ui/AppButton';
 import { IconButton } from '../../shared/ui/IconButton';
 import { RADIUS, SPACING } from '../../shared/ui/theme';
 import { useTheme } from '../../shared/ui/themeContext';
-import { THEME_PREFERENCE_LABELS } from '../settings/appSettings';
+import { THEME_TOGGLE_LABELS } from '../settings/appSettings';
 import { DocumentList } from './DocumentList';
 import type { LibraryDocument } from './libraryIndex';
 import { countDocumentsWithRecovery } from './libraryIndex';
@@ -30,14 +30,14 @@ export function LibraryScreen({
   onDiscardRecovery,
   onDelete,
 }: LibraryScreenProps) {
-  const { theme, preference, cyclePreference } = useTheme();
+  const { theme, toggleScheme } = useTheme();
   const { colors, status } = theme;
-  const themeLabel = THEME_PREFERENCE_LABELS[preference];
+  const themeLabel = THEME_TOGGLE_LABELS[theme.scheme];
   const recoveryCount = countDocumentsWithRecovery(documents);
   return (
 	<View style={styles.container}>
 	  <View style={styles.topBar}>
-		<IconButton icon={themeLabel.icon} accessibilityLabel={`${themeLabel.label}. Toque para trocar`} onPress={cyclePreference} />
+		<IconButton icon={themeLabel.icon} accessibilityLabel={themeLabel.label} onPress={toggleScheme} />
 	  </View>
 	  <View style={styles.header}>
 		<Text style={[styles.title, { color: colors.text }]}>📝 Notting</Text>

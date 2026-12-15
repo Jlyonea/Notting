@@ -7,16 +7,20 @@ at the chosen point and save it back as `.docx` (opens in Word), without needing
 
 - `src/shared/docx`: Open XML logic (JSZip + xmldom). Content is inserted before/after a top-level body block
   (paragraph, table or content control); the rest of the document XML is kept untouched. Notes can be bold, colored
-  and highlighted. A tapped paragraph can be edited (keeps its style and the first run formatting) and any block can be
+  and highlighted. Content written on an empty line takes the place of that line (`replaceBlank`; lines that hold a
+  page or line break are kept). A tapped paragraph can be edited (keeps its style and the first run formatting) and any block can be
   deleted, except the paragraph that holds a section break.
 - `src/features/document-viewer`: opens the `.docx` and renders it in a WebView with
   [docx-preview](https://github.com/VolodymyrBaydalka/docxjs) (offline). A preview copy gets one bookmark per block,
   so a tap is mapped back to the block index. The WebView also shows a draft of the change at the chosen point before
   it is confirmed, highlights search matches and exports the rendered pages for the PDF. Pages open fitted to the
-  screen width (scroll down to read) and can be zoomed up to 400% with a pinch or the floating `− 100% +` buttons;
-  tapping the percentage fits the width again. The zoom is handled by the page script (browser zoom is off), so the
-  thumbnail is always captured at the fitted width.
-- `src/features/insert-content`: block action panel (insert before/after, edit or delete), formatting, photo
+  screen width (scroll down to read) and can be zoomed from 20% to 400% with a pinch or the floating `− 100% +` buttons
+  (the buttons stop at 100% on the way); tapping the percentage fits the width again. The zoom is handled by the page
+  script (browser zoom is off), so the thumbnail is always captured at the fitted width. Tapping an empty line or the
+  empty area of a page (side margins, space after the last paragraph) selects that spot to write there directly.
+- `src/features/insert-content`: block action panel (insert before/after, edit or delete; a simpler "Escrever aqui"
+  view for empty lines and empty page areas, with "Mais ações" for the full panel), formatting (bold plus a 🎨 button
+  that opens the text color and highlight options), photo
   adjustment (native crop, rotate, small/medium/large size, resized to at most 1600 px) and undo/redo history
   (last 20 steps, in memory, cleared when switching documents).
 - `src/features/search`: search bar inside the document (match counter, previous/next).
@@ -24,8 +28,11 @@ at the chosen point and save it back as `.docx` (opens in Word), without needing
   WhatsApp...).
 - `src/features/export-pdf`: exports the rendered pages to PDF (`expo-print`), saved to a folder or shared.
 - `src/features/versions`: every save keeps the previous content as a version (last 10); a version can be restored.
-- `src/features/settings` and `src/shared/ui`: light/dark theme (follows the system or the user choice, the document
-  page stays white), design system (buttons, icon buttons, action menu, loading overlay with progress messages).
+- `src/features/settings` and `src/shared/ui`: light/dark theme (follows the system until the user taps the ☀️/🌙
+  button, which always switches to the other theme and remembers it; the document page stays white), design system
+  (buttons, icon buttons, action menu, loading overlay with progress messages). Questions and confirmations (delete,
+  unsaved changes, versions, PDF) use styled dialogs (`showDialog` in `src/shared/ui/dialogRequests.ts`, shown by
+  `DialogHost`) with a colored header (green, yellow, red, gray), the document name and large buttons.
 - `src/features/document-library`: uploaded documents are stored inside the app (`<documents>/notting-library`,
   one `<id>.docx` per document plus an `index.json`), listed on the home screen and in the "Documents" modal of the
   editor. The list has a name search, favorites pinned on top (⭐) and a first-page thumbnail captured with

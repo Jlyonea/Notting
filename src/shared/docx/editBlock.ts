@@ -154,6 +154,17 @@ export async function deleteBlock(data: Uint8Array, blockIndex: number): Promise
   return { data: await saveDocxPackage(docxPackage), focusIndex: Math.min(blockIndex, count - 1) };
 }
 
+/**
+ * True for an empty line: a paragraph with no visible text, no images, no line or page break and no section break.
+ */
+export function isBlankParagraph(block: Element): boolean {
+  if (block.localName !== 'p' || containsMedia(block) || hasSectionBreak(block)) {
+	return false;
+  }
+  const text = extractParagraphText(block);
+  return !text.includes('\n') && !text.trim();
+}
+
 function getBlock(document: Document, blockIndex: number): Element {
   const block = getBodyBlocks(document)[blockIndex];
   if (!block) {

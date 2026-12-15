@@ -63,11 +63,17 @@ export function BlockActionPanel({
   const { colors, status } = theme;
   const { showError } = useErrorDialog();
   const blockIndex = selection?.blockIndex ?? null;
+  // Tapping the same block again keeps what was typed; a different spot starts over.
+  const selectionKey = selection
+	? `${selection.blockIndex}|${selection.isBlank ? 'blank' : 'block'}|${selection.position ?? ''}`
+	: null;
 
   const [mode, setMode] = useState<DraftMode>('insert');
   const [position, setPosition] = useState<InsertPosition>('after');
   const [text, setText] = useState('');
   const [textStyle, setTextStyle] = useState<TextStyle>(EMPTY_STYLE);
+  const [isStyleOpen, setIsStyleOpen] = useState(false);
+  const [showAllActions, setShowAllActions] = useState(false);
   const [sourceImage, setSourceImage] = useState<SourceImage | null>(null);
   const [rotation, setRotation] = useState<ImageRotation>(0);
   const [imageSize, setImageSize] = useState<ImageSizeOption>('large');
@@ -77,20 +83,37 @@ export function BlockActionPanel({
   const [isLoadingDetails, setIsLoadingDetails] = useState(false);
   const [editText, setEditText] = useState('');
   const imageRequestRef = useRef(0);
+  const inputRef = useRef<TextInput>(null);
 
-  // A new block starts a fresh action.
+  // An empty line or the empty page area works like a text editor: the user just writes there.
+  const isQuickWrite =
+	selection !== null && (selection.isBlank === true || selection.position != null) && !showAllActions;
+  const replaceBlank = isQuickWrite && selection?.isBlank === true;
+
+  // A new spot starts a fresh action.
   useEffect(() => {
 	setMode('insert');
-	setPosition('after');
+	setPosition(selection?.position ?? 'after');
 	setText('');
 	setTextStyle(EMPTY_STYLE);
+	setIsStyleOpen(false);
+	setShowAllActions(false);
 	setSourceImage(null);
 	setRotation(0);
 	setImageSize('large');
 	setPreparedImage(null);
 	setDetails(null);
 	setEditText('');
-  }, [blockIndex]);
+  }, [selectionKey]);
+
+  useEffect(() => {
+	if (!isQuickWrite) {
+	  return undefined;
+	}
+	// Waits for the panel to appear, then opens the keyboard on the new line.
+	const timer = setTimeout(() => inputRef.current?.focus(), 150);
+	return () => clearTimeout(timer);
+  }, [selectionKey, isQuickWrite]);
 
   useEffect(() => {
 	if (blockIndex === null || mode === 'insert' || details) {
@@ -175,6 +198,7 @@ export function BlockActionPanel({
 		style: textStyle,
 		imageUri: preparedImage?.draftUri ?? null,
 		imageWidthRatio: IMAGE_SIZE_RATIOS[imageSize],
+		replaceBlank,
 	  };
 	}
 	if (!details) {
@@ -190,7 +214,8 @@ export function BlockActionPanel({
 	return (
 	  <View style={[styles.panel, styles.hintPanel, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
 		<Text style={[styles.hint, { color: colors.textSecondary }]}>
-		  👆 Toque em um parágrafo do documento para inserir, editar ou excluir.
+		  👆 Toque em uma linha em branco ou num espaço vazio da página para escrever ali. Toque em um parágrafo para
+		  inserir, editar ou excluir.
 		</Text>
 	  </View>
 	);
@@ -213,6 +238,7 @@ export function BlockActionPanel({
 	  position,
 	  text,
 	  textStyle,
+	  replaceBlank,
 	  image: preparedImage
 		? {
 			data: preparedImage.data,
@@ -230,36 +256,14 @@ export function BlockActionPanel({
   const canEdit = !isBusy && details !== null && !details.editRestriction && editText !== details.text;
   const canDelete = !isBusy && details !== null && !details.deleteRestriction;
 
-  const renderInsert = () => (
-	<>
-	  <SegmentedControl
-		options={[
-		  { value: 'before', label: '⬆ Antes' },
-		  { value: 'after', label: '⬇ Depois' },
-		]}
-		value={position}
-		disabled={isBusy}
-		onChange={setPosition}
-	  />
+  const highlightSwatch = HIGHLIGHTS.find((highlight) => highlight.value === (textStyle.highlight ?? null))?.swatch ?? null;
+  const hasColorStyle = textStyle.color != null || textStyle.highlight != null;
+  const sampleColor = textStyle.color ? `#${textStyle.color}` : highlightSwatch ? '#000000' : colors.text;
 
-	  <TextInput
-		style={[styles.input, { color: colors.text, backgroundColor: colors.inputBackground, borderColor: colors.border }]}
-		value={text}
-		onChangeText={setText}
-		placeholder="Anotação (opcional se houver imagem)"
-		placeholderTextColor={colors.placeholder}
-		multiline
-		editable={!isBusy}
-	  />
-
+  const renderStylePicker = () => (
+	<View style={[styles.styleCard, { borderColor: colors.border, backgroundColor: colors.surfaceAlt }]}>
+	  <Text style={[styles.formatLabel, { color: colors.textMuted }]}>Cor do texto</Text>
 	  <View style={styles.formatRow}>
-		<IconButton
-		  icon="B"
-		  accessibilityLabel="Negrito"
-		  active={textStyle.bold === true}
-		  onPress={() => setTextStyle((current) => ({ ...current, bold: !current.bold }))}
-		/>
-		<View style={[styles.divider, { backgroundColor: colors.border }]} />
 		{TEXT_COLORS.map((color) => {
 		  const isSelected = (textStyle.color ?? null) === color;
 		  return (
@@ -280,9 +284,8 @@ export function BlockActionPanel({
 		  );
 		})}
 	  </View>
-
+	  <Text style={[styles.formatLabel, { color: colors.textMuted }]}>🖍 Marca-texto</Text>
 	  <View style={styles.formatRow}>
-		<Text style={[styles.formatLabel, { color: colors.textMuted }]}>🖍 Marca-texto</Text>
 		{HIGHLIGHTS.map((highlight) => {
 		  const isSelected = (textStyle.highlight ?? null) === highlight.value;
 		  return (
@@ -306,6 +309,71 @@ export function BlockActionPanel({
 		  );
 		})}
 	  </View>
+	</View>
+  );
+
+  const renderInsert = () => (
+	<>
+	  {!isQuickWrite && (
+		<SegmentedControl
+		  options={[
+			{ value: 'before', label: '⬆ Antes' },
+			{ value: 'after', label: '⬇ Depois' },
+		  ]}
+		  value={position}
+		  disabled={isBusy}
+		  onChange={setPosition}
+		/>
+	  )}
+
+	  <TextInput
+		ref={inputRef}
+		style={[styles.input, { color: colors.text, backgroundColor: colors.inputBackground, borderColor: colors.border }]}
+		value={text}
+		onChangeText={setText}
+		placeholder={isQuickWrite ? 'Escreva aqui… (ou adicione uma foto)' : 'Anotação (opcional se houver imagem)'}
+		placeholderTextColor={colors.placeholder}
+		multiline
+		editable={!isBusy}
+	  />
+
+	  <View style={styles.formatRow}>
+		<IconButton
+		  icon="B"
+		  accessibilityLabel="Negrito"
+		  active={textStyle.bold === true}
+		  onPress={() => setTextStyle((current) => ({ ...current, bold: !current.bold }))}
+		/>
+		<Pressable
+		  accessibilityRole="button"
+		  accessibilityLabel="Mais estilos: cor do texto e marca-texto"
+		  accessibilityState={{ expanded: isStyleOpen }}
+		  onPress={() => setIsStyleOpen((current) => !current)}
+		  hitSlop={4}
+		  style={({ pressed }) => [
+			styles.styleToggle,
+			{
+			  backgroundColor: isStyleOpen ? colors.selection : colors.surfaceAlt,
+			  borderColor: isStyleOpen || hasColorStyle ? colors.primary : colors.border,
+			},
+			pressed && styles.pressed,
+		  ]}
+		>
+		  <Text style={styles.styleToggleIcon}>🎨</Text>
+		  <Text
+			style={[
+			  styles.styleToggleSample,
+			  { color: sampleColor, backgroundColor: highlightSwatch ?? 'transparent' },
+			  textStyle.bold === true && styles.bold,
+			]}
+		  >
+			Aa
+		  </Text>
+		  <Text style={[styles.styleToggleCaret, { color: colors.textSecondary }]}>{isStyleOpen ? '▴' : '▾'}</Text>
+		</Pressable>
+	  </View>
+
+	  {isStyleOpen && renderStylePicker()}
 
 	  {sourceImage ? (
 		<View style={[styles.imageCard, { borderColor: colors.border, backgroundColor: colors.surfaceAlt }]}>
@@ -430,11 +498,34 @@ export function BlockActionPanel({
 	}
   };
 
-  return (
-	<View style={[styles.panel, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
-	  <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+  const renderHeader = (current: BlockSelection) => {
+	if (isQuickWrite) {
+	  const where = current.isBlank
+		? 'Na linha em branco selecionada'
+		: `${position === 'before' ? 'Antes de' : 'Depois de'} “${current.previewText || 'bloco sem texto'}”`;
+	  return (
+		<View style={styles.quickHeader}>
+		  <View style={styles.flex}>
+			<Text style={[styles.quickTitle, { color: colors.text }]}>✍️ Escrever aqui</Text>
+			<Text style={[styles.selection, { color: colors.textSecondary }]} numberOfLines={1}>
+			  {where}
+			</Text>
+		  </View>
+		  <AppButton
+			label="Mais ações"
+			icon="⋯"
+			variant="ghost"
+			compact
+			disabled={isBusy}
+			onPress={() => setShowAllActions(true)}
+		  />
+		</View>
+	  );
+	}
+	return (
+	  <>
 		<Text style={[styles.selection, { color: colors.textSecondary }]} numberOfLines={2}>
-		  📍 “{selection.previewText || '(bloco vazio)'}”
+		  📍 “{current.previewText || '(bloco vazio)'}”
 		</Text>
 
 		<SegmentedControl
@@ -447,6 +538,14 @@ export function BlockActionPanel({
 		  disabled={isBusy}
 		  onChange={setMode}
 		/>
+	  </>
+	);
+  };
+
+  return (
+	<View style={[styles.panel, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
+	  <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+		{renderHeader(selection)}
 
 		{mode === 'insert' ? renderInsert() : mode === 'edit' ? renderEdit() : renderDelete()}
 	  </ScrollView>
@@ -515,9 +614,47 @@ const styles = StyleSheet.create({
 	fontSize: 12,
 	fontWeight: '700',
   },
-  divider: {
-	width: 1,
-	height: 28,
+  quickHeader: {
+	flexDirection: 'row',
+	alignItems: 'center',
+	gap: SPACING.sm,
+  },
+  quickTitle: {
+	fontSize: 16,
+	fontWeight: '800',
+  },
+  styleToggle: {
+	height: 40,
+	flexDirection: 'row',
+	alignItems: 'center',
+	gap: SPACING.xs + 2,
+	paddingHorizontal: SPACING.sm + 2,
+	borderRadius: RADIUS.md,
+	borderWidth: 1,
+  },
+  styleToggleIcon: {
+	fontSize: 16,
+  },
+  styleToggleSample: {
+	fontSize: 16,
+	fontWeight: '600',
+	paddingHorizontal: 3,
+	borderRadius: 3,
+  },
+  styleToggleCaret: {
+	fontSize: 12,
+  },
+  bold: {
+	fontWeight: '900',
+  },
+  pressed: {
+	opacity: 0.7,
+  },
+  styleCard: {
+	gap: SPACING.sm,
+	padding: SPACING.sm + 2,
+	borderWidth: 1,
+	borderRadius: RADIUS.md,
   },
   swatch: {
 	width: 30,

@@ -1,7 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Alert,
   AppState,
   BackHandler,
   KeyboardAvoidingView,
@@ -66,6 +65,8 @@ import type { InsertContent } from './src/shared/docx/insertContent';
 import { insertContent } from './src/shared/docx/insertContent';
 import { createPreviewBase64 } from './src/shared/docx/previewMarkers';
 import { base64ToBytes } from './src/shared/encoding/base64';
+import { DialogHost } from './src/shared/ui/DialogHost';
+import { showNotice } from './src/shared/ui/dialogRequests';
 import { useErrorDialog } from './src/shared/ui/errorDialogContext';
 import { ErrorDialogProvider } from './src/shared/ui/ErrorDialogProvider';
 import { LoadingOverlay } from './src/shared/ui/LoadingOverlay';
@@ -90,6 +91,7 @@ export default function App() {
 	<ThemeProvider>
 	  <ErrorDialogProvider>
 		<NottingApp />
+		<DialogHost />
 	  </ErrorDialogProvider>
 	</ThemeProvider>
   );
@@ -512,12 +514,16 @@ function NottingApp() {
 	  const savedUri = await saveDocumentAs(fileName, activeDocument.data);
 	  if (savedUri) {
 		const isSavedInApp = (await saveActiveDocument(showProgress)) !== null;
-		Alert.alert(
-		  '✅ Documento salvo',
-		  isSavedInApp
-			? `Arquivo "${fileName}" salvo na pasta escolhida e no Notting.`
-			: `Arquivo "${fileName}" salvo na pasta escolhida. A versão anterior no Notting não foi alterada.`,
-		);
+		// Not awaited: the loading overlay closes while the message is shown.
+		void showNotice({
+		  tone: 'success',
+		  icon: '✅',
+		  title: 'Documento salvo',
+		  subject: fileName,
+		  message: isSavedInApp
+			? 'Salvo na pasta escolhida e no Notting.'
+			: 'Salvo na pasta escolhida. A versão anterior no Notting não foi alterada.',
+		});
 	  }
 	});
   };
@@ -549,7 +555,7 @@ function NottingApp() {
 	  const destination = await askPdfDestination(fileName);
 	  if (destination === 'save') {
 		if (await saveDocumentAs(fileName, pdf, PDF_FORMAT)) {
-		  Alert.alert('✅ PDF salvo', `Arquivo "${fileName}" salvo na pasta escolhida.`);
+		  void showNotice({ tone: 'success', icon: '✅', title: 'PDF salvo', subject: fileName, message: 'Salvo na pasta escolhida.' });
 		}
 	  } else if (destination === 'share') {
 		showProgress('Preparando para compartilhar…');

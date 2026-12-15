@@ -8,7 +8,7 @@ import { getTheme } from '../../shared/ui/theme';
 import type { ThemePreference } from '../../shared/ui/theme';
 import type { ThemeContextValue } from '../../shared/ui/themeContext';
 import { ThemeContext } from '../../shared/ui/themeContext';
-import { getNextThemePreference, resolveColorScheme } from './appSettings';
+import { getOppositeScheme, resolveColorScheme } from './appSettings';
 import { readSettings, updateSettings } from './settingsStorage';
 
 // Keeps the splash screen until the saved theme is known, so the app does not flash the wrong colors.
@@ -45,16 +45,15 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
   const value = useMemo<ThemeContextValue>(
 	() => ({
 	  theme,
-	  preference,
-	  cyclePreference: () => {
-		const next = getNextThemePreference(preference);
+	  toggleScheme: () => {
+		const next = getOppositeScheme(theme.scheme);
 		setPreference(next);
 		updateSettings({ themePreference: next }).catch((error: unknown) =>
 		  console.warn('Could not save the settings.', error),
 		);
 	  },
 	}),
-	[theme, preference],
+	[theme],
   );
 
   return <ThemeContext.Provider value={value}>{isLoaded ? children : null}</ThemeContext.Provider>;

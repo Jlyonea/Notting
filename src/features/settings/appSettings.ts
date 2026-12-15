@@ -8,12 +8,12 @@ export interface AppSettings {
 
 export const DEFAULT_SETTINGS: AppSettings = { themePreference: 'system', hasSeenPermissionsIntro: false };
 
-const THEME_PREFERENCE_ORDER: ThemePreference[] = ['system', 'light', 'dark'];
+const THEME_PREFERENCES: ThemePreference[] = ['system', 'light', 'dark'];
 
-export const THEME_PREFERENCE_LABELS: Record<ThemePreference, { icon: string; label: string }> = {
-  system: { icon: '🌗', label: 'Tema: automático' },
-  light: { icon: '☀️', label: 'Tema: claro' },
-  dark: { icon: '🌙', label: 'Tema: escuro' },
+/** The button shows the theme it switches to, so one tap always changes the colors. */
+export const THEME_TOGGLE_LABELS: Record<ColorScheme, { icon: string; label: string }> = {
+  dark: { icon: '☀️', label: 'Mudar para o tema claro' },
+  light: { icon: '🌙', label: 'Mudar para o tema escuro' },
 };
 
 /**
@@ -26,9 +26,12 @@ export function resolveColorScheme(preference: ThemePreference, systemScheme: st
   return systemScheme === 'dark' ? 'dark' : 'light';
 }
 
-export function getNextThemePreference(preference: ThemePreference): ThemePreference {
-  const index = THEME_PREFERENCE_ORDER.indexOf(preference);
-  return THEME_PREFERENCE_ORDER[(index + 1) % THEME_PREFERENCE_ORDER.length];
+/**
+ * Scheme chosen by the theme button: always the opposite of what is on the screen, never "system",
+ * because "system" may keep the same colors and the tap would seem to do nothing.
+ */
+export function getOppositeScheme(scheme: ColorScheme): ColorScheme {
+  return scheme === 'dark' ? 'light' : 'dark';
 }
 
 /**
@@ -42,7 +45,7 @@ export function parseSettings(json: string): AppSettings {
 	}
 	const { themePreference, hasSeenPermissionsIntro } = parsed as Record<string, unknown>;
 	return {
-	  themePreference: THEME_PREFERENCE_ORDER.includes(themePreference as ThemePreference)
+	  themePreference: THEME_PREFERENCES.includes(themePreference as ThemePreference)
 		? (themePreference as ThemePreference)
 		: DEFAULT_SETTINGS.themePreference,
 	  hasSeenPermissionsIntro: hasSeenPermissionsIntro === true,

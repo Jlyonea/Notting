@@ -1,9 +1,10 @@
 import { SEARCH_CORE_SCRIPT } from '../search/searchCore';
-import { MAX_ZOOM, MIN_ZOOM } from './zoom';
+import { FIT_ZOOM, MAX_ZOOM, MIN_ZOOM } from './zoom';
 
 /**
  * Script that runs inside the WebView: renders the .docx with docx-preview, maps the preview
- * markers to body blocks and reports the tapped block to React Native. It also searches the text,
+ * markers to body blocks and reports the tapped block (or empty line, or empty page area) to React Native.
+ * It also searches the text,
  * shows the draft of the content being inserted, exports the rendered pages, prepares screenshots
  * and zooms the pages (pinch or buttons; 1 = the whole page width fits the screen).
  */
@@ -17,8 +18,10 @@ export function createViewerScript(markerPrefix: string): string {
   var MATCH_CLASS = 'notting-match';
   var CURRENT_MATCH_CLASS = 'notting-match-current';
   var DRAFT_CLASS = 'notting-draft';
-  var DRAFT_TARGET_CLASSES = ['notting-draft-delete', 'notting-draft-replaced'];
+  var DRAFT_TARGET_CLASSES = ['notting-draft-delete', 'notting-draft-replaced', 'notting-draft-blank'];
+  var INSERT_MARK_CLASSES = ['notting-insert-before', 'notting-insert-after'];
   var HIGHLIGHT_COLORS = { yellow: '#ffff00', green: '#00ff00', cyan: '#00ffff', magenta: '#ff00ff' };
+  var FIT_ZOOM = ${FIT_ZOOM};
   var MIN_ZOOM = ${MIN_ZOOM};
   var MAX_ZOOM = ${MAX_ZOOM};
   var container = document.getElementById('container');
@@ -88,7 +91,7 @@ export function createViewerScript(markerPrefix: string): string {
   }
 
   function clampZoom(value) {
-	return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, value || MIN_ZOOM));
+	return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, value || FIT_ZOOM));
   }
 
   function applyZoom() {
@@ -162,12 +165,12 @@ export function createViewerScript(markerPrefix: string): string {
   document.addEventListener('touchend', endPinch);
   document.addEventListener('touchcancel', endPinch);
 
-  window.nottingZoomBy = function (factor) {
-	setZoom(userZoom * factor, window.innerWidth / 2, window.innerHeight / 2);
+  window.nottingZoomTo = function (value) {
+	setZoom(value, window.innerWidth / 2, window.innerHeight / 2);
   };
 
   window.nottingZoomReset = function () {
-	setZoom(MIN_ZOOM, 0, window.innerHeight / 2);
+	setZoom(FIT_ZOOM, 0, window.innerHeight / 2);
   };
 
   function scrollToBlock(blockIndex) {
@@ -180,32 +183,73 @@ export function createViewerScript(markerPrefix: string): string {
 	}
   }
 
-  container.addEventListener('click', function (event) {
-	var target = event.target;
-	if (target && target.closest && target.closest('.' + DRAFT_CLASS)) {
-	  return;
-	}
-	var block = target && target.closest ? target.closest('[' + BLOCK_INDEX_ATTRIBUTE + ']') : null;
-	if (!block) {
-	  return;
-	}
+  function clearSelectedBlock() {
 	if (selectedBlock) {
 	  selectedBlock.classList.remove(SELECTED_CLASS);
+	  INSERT_MARK_CLASSES.forEach(function (className) {
+		selectedBlock.classList.remove(className);
+	  });
+	  selectedBlock = null;
 	}
+  }
+
+  // An empty line: a paragraph with no text, picture or break, where the user can write directly.
+  function isBlankBlock(block) {
+	return block.tagName === 'P' && !(block.textContent || '').trim() && !block.querySelector('img, svg, canvas, object, br');
+  }
+
+  // A tap on the empty part of a page (side margins, space after the last paragraph) points to the nearest body block.
+  function findNearestBlock(page, clientY) {
+	var blocks = page.querySelectorAll('[' + BLOCK_INDEX_ATTRIBUTE + ']');
+	if (blocks.length === 0) {
+	  return null;
+	}
+	var above = null;
+	for (var i = 0; i < blocks.length; i++) {
+	  if (blocks[i].getBoundingClientRect().top > clientY) {
+		break;
+	  }
+	  above = blocks[i];
+	}
+	return above ? { block: above, position: 'after' } : { block: blocks[0], position: 'before' };
+  }
+
+  container.addEventListener('click', function (event) {
+	var target = event.target;
+	if (!target || !target.closest || target.closest('.' + DRAFT_CLASS)) {
+	  return;
+	}
+	var block = target.closest('[' + BLOCK_INDEX_ATTRIBUTE + ']');
+	var position = null;
+	if (!block) {
+	  var page = target.closest('section.docx');
+	  var nearest = page ? findNearestBlock(page, event.clientY) : null;
+	  if (!nearest) {
+		return;
+	  }
+	  block = nearest.block;
+	  position = nearest.position;
+	}
+	var isBlank = isBlankBlock(block);
+	clearSelectedBlock();
 	selectedBlock = block;
-	block.classList.add(SELECTED_CLASS);
+	if (position && !isBlank) {
+	  block.classList.add(position === 'before' ? 'notting-insert-before' : 'notting-insert-after');
+	} else {
+	  position = null;
+	  block.classList.add(SELECTED_CLASS);
+	}
 	post({
 	  type: 'blockSelected',
 	  blockIndex: Number(block.getAttribute(BLOCK_INDEX_ATTRIBUTE)),
-	  previewText: (block.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 120)
+	  previewText: (block.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 120),
+	  isBlank: isBlank,
+	  position: position
 	});
   });
 
   window.nottingClearSelection = function () {
-    if (selectedBlock) {
-      selectedBlock.classList.remove(SELECTED_CLASS);
-      selectedBlock = null;
-    }
+	clearSelectedBlock();
   };
 
   window.nottingRender = function (base64, focusBlockIndex) {
@@ -389,7 +433,11 @@ export function createViewerScript(markerPrefix: string): string {
 	if (draft.text) {
 	  var paragraph = document.createElement('p');
 	  if (draft.mode === 'edit' && block.tagName === 'P') {
+		// Keeps the paragraph look (alignment, font) but not the preview marks: the original is shown struck through.
 		paragraph.className = block.className;
+		[SELECTED_CLASS].concat(DRAFT_TARGET_CLASSES, INSERT_MARK_CLASSES).forEach(function (className) {
+		  paragraph.classList.remove(className);
+		});
 		paragraph.setAttribute('style', block.getAttribute('style') || '');
 	  }
 	  paragraph.classList.add('notting-draft-text');
@@ -432,8 +480,11 @@ export function createViewerScript(markerPrefix: string): string {
 	  return;
 	}
 	var element = createDraftElement(draft, block);
-	var insertBefore = draft.mode === 'insert' && draft.position === 'before';
+	var insertBefore = draft.mode === 'insert' && (draft.position === 'before' || draft.replaceBlank);
 	block.parentNode.insertBefore(element, insertBefore ? block : block.nextSibling);
+	if (draft.mode === 'insert' && draft.replaceBlank) {
+	  block.classList.add('notting-draft-blank');
+	}
 	element.scrollIntoView({ block: 'nearest' });
   };
 
@@ -458,7 +509,7 @@ export function createViewerScript(markerPrefix: string): string {
 	  }
 	  mark.parentNode.removeChild(mark);
 	}
-	var classes = [SELECTED_CLASS].concat(DRAFT_TARGET_CLASSES);
+	var classes = [SELECTED_CLASS].concat(DRAFT_TARGET_CLASSES, INSERT_MARK_CLASSES);
 	classes.forEach(function (className) {
 	  var elements = clone.querySelectorAll('.' + className);
 	  for (var k = 0; k < elements.length; k++) {
@@ -479,7 +530,7 @@ export function createViewerScript(markerPrefix: string): string {
 	savedScrollX = window.scrollX;
 	savedScrollY = window.scrollY;
 	savedZoom = userZoom;
-	userZoom = MIN_ZOOM;
+	userZoom = FIT_ZOOM;
 	applyZoom();
 	document.body.classList.add('notting-capturing');
 	window.scrollTo(0, 0);

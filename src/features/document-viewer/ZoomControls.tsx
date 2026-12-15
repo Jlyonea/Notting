@@ -2,7 +2,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { RADIUS, SPACING } from '../../shared/ui/theme';
 import { useTheme } from '../../shared/ui/themeContext';
-import { formatZoom, MAX_ZOOM, MIN_ZOOM } from './zoom';
+import { formatZoom, isFitZoom, MAX_ZOOM, MIN_ZOOM } from './zoom';
 
 interface ZoomControlsProps {
   zoom: number;
@@ -18,7 +18,7 @@ interface ZoomControlsProps {
 export function ZoomControls({ zoom, disabled, onZoomOut, onZoomIn, onReset }: ZoomControlsProps) {
   const { theme } = useTheme();
   const { colors } = theme;
-  const isFitted = zoom <= MIN_ZOOM;
+  const isFitted = isFitZoom(zoom);
 
   const renderButton = (label: string, accessibilityLabel: string, isDisabled: boolean, onPress: () => void) => (
 	<Pressable
@@ -36,7 +36,7 @@ export function ZoomControls({ zoom, disabled, onZoomOut, onZoomIn, onReset }: Z
 
   return (
 	<View style={[styles.container, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-	  {renderButton('−', 'Diminuir zoom', disabled || isFitted, onZoomOut)}
+	  {renderButton('−', 'Diminuir zoom', disabled || zoom <= MIN_ZOOM, onZoomOut)}
 	  <Pressable
 		accessibilityRole="button"
 		accessibilityLabel={isFitted ? 'Zoom ajustado à largura' : 'Ajustar à largura da tela'}

@@ -11,12 +11,16 @@ import type { TextStyle } from '../../shared/docx/textParagraph';
 import { RADIUS, SPACING } from '../../shared/ui/theme';
 import { useTheme } from '../../shared/ui/themeContext';
 import { buildViewerHtml } from './viewerHtml';
-import { clampZoom, ZOOM_STEP } from './zoom';
+import { clampZoom, stepZoom, ZOOM_STEP } from './zoom';
 import { ZoomControls } from './ZoomControls';
 
 export interface BlockSelection {
   blockIndex: number;
   previewText: string;
+  /** The tapped block is an empty line: what the user writes takes its place. */
+  isBlank?: boolean;
+  /** Set when the user tapped the empty page area before or after this block. */
+  position?: InsertPosition | null;
 }
 
 export type DraftMode = 'insert' | 'edit' | 'delete';
@@ -32,6 +36,8 @@ export interface ViewerDraft {
   style?: TextStyle;
   imageUri?: string | null;
   imageWidthRatio?: number;
+  /** Shows the draft in place of the selected empty line. */
+  replaceBlank?: boolean;
 }
 
 export interface SearchResult {
@@ -69,7 +75,7 @@ interface DocumentViewerProps {
 type ViewerMessage =
   | { type: 'ready' }
   | { type: 'rendered' }
-  | { type: 'blockSelected'; blockIndex: number; previewText: string }
+  | ({ type: 'blockSelected' } & BlockSelection)
   | { type: 'searchResult'; total: number; current: number }
   | ({ type: 'exportHtml' } & ExportedPages)
   | { type: 'captureReady' }
@@ -219,7 +225,12 @@ export function DocumentViewer({
 		onRendered?.();
 		break;
 	  case 'blockSelected':
-		onBlockSelected({ blockIndex: message.blockIndex, previewText: message.previewText });
+		onBlockSelected({
+		  blockIndex: message.blockIndex,
+		  previewText: message.previewText,
+		  isBlank: message.isBlank === true,
+		  position: message.position ?? null,
+		});
 		break;
 	  case 'searchResult':
 		onSearchResult({ total: message.total, current: message.current });
@@ -263,8 +274,8 @@ export function DocumentViewer({
 	  <ZoomControls
 		zoom={zoom}
 		disabled={!isReady || isRendering}
-		onZoomOut={() => inject(`window.nottingZoomBy(${1 / ZOOM_STEP})`)}
-		onZoomIn={() => inject(`window.nottingZoomBy(${ZOOM_STEP})`)}
+		onZoomOut={() => inject(`window.nottingZoomTo(${stepZoom(zoom, 1 / ZOOM_STEP)})`)}
+		onZoomIn={() => inject(`window.nottingZoomTo(${stepZoom(zoom, ZOOM_STEP)})`)}
 		onReset={() => inject('window.nottingZoomReset()')}
 	  />
 	  {isRendering && (

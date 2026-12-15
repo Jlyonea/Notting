@@ -1,18 +1,17 @@
 import { createContext, useContext } from 'react';
 
-import type { Theme, ThemePreference } from './theme';
+import type { Theme } from './theme';
 import { LIGHT_THEME } from './theme';
 
 export interface ThemeContextValue {
   theme: Theme;
-  preference: ThemePreference;
-  cyclePreference: () => void;
+  /** Switches between the light and the dark theme and remembers the choice. */
+  toggleScheme: () => void;
 }
 
 export const ThemeContext = createContext<ThemeContextValue>({
   theme: LIGHT_THEME,
-  preference: 'system',
-  cyclePreference: () => undefined,
+  toggleScheme: () => undefined,
 });
 
 export function useTheme(): ThemeContextValue {

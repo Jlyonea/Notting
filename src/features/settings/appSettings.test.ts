@@ -1,6 +1,6 @@
 import {
   DEFAULT_SETTINGS,
-  getNextThemePreference,
+  getOppositeScheme,
   parseSettings,
   resolveColorScheme,
   serializeSettings,
@@ -24,10 +24,15 @@ describe('appSettings', () => {
 	});
   });
 
-  it('should cycle system, light and dark when getting the next preference', () => {
-	expect(getNextThemePreference('system')).toBe('light');
-	expect(getNextThemePreference('light')).toBe('dark');
-	expect(getNextThemePreference('dark')).toBe('system');
+  it('should return the other scheme when toggling the theme', () => {
+	expect(getOppositeScheme('dark')).toBe('light');
+	expect(getOppositeScheme('light')).toBe('dark');
+  });
+
+  it('should switch a dark phone to light in one tap when the preference is system', () => {
+	const shown = resolveColorScheme('system', 'dark');
+
+	expect(resolveColorScheme(getOppositeScheme(shown), 'dark')).toBe('light');
   });
 
   describe('parseSettings', () => {
