@@ -12,7 +12,10 @@ at the chosen point and save it back as `.docx` (opens in Word), without needing
 - `src/features/document-viewer`: opens the `.docx` and renders it in a WebView with
   [docx-preview](https://github.com/VolodymyrBaydalka/docxjs) (offline). A preview copy gets one bookmark per block,
   so a tap is mapped back to the block index. The WebView also shows a draft of the change at the chosen point before
-  it is confirmed, highlights search matches and exports the rendered pages for the PDF.
+  it is confirmed, highlights search matches and exports the rendered pages for the PDF. Pages open fitted to the
+  screen width (scroll down to read) and can be zoomed up to 400% with a pinch or the floating `− 100% +` buttons;
+  tapping the percentage fits the width again. The zoom is handled by the page script (browser zoom is off), so the
+  thumbnail is always captured at the fitted width.
 - `src/features/insert-content`: block action panel (insert before/after, edit or delete), formatting, photo
   adjustment (native crop, rotate, small/medium/large size, resized to at most 1600 px) and undo/redo history
   (last 20 steps, in memory, cleared when switching documents).

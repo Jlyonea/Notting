@@ -11,6 +11,8 @@ import type { TextStyle } from '../../shared/docx/textParagraph';
 import { RADIUS, SPACING } from '../../shared/ui/theme';
 import { useTheme } from '../../shared/ui/themeContext';
 import { buildViewerHtml } from './viewerHtml';
+import { clampZoom, ZOOM_STEP } from './zoom';
+import { ZoomControls } from './ZoomControls';
 
 export interface BlockSelection {
   blockIndex: number;
@@ -71,6 +73,7 @@ type ViewerMessage =
   | { type: 'searchResult'; total: number; current: number }
   | ({ type: 'exportHtml' } & ExportedPages)
   | { type: 'captureReady' }
+  | { type: 'zoomChanged'; zoom: number }
   | { type: 'error'; message: string };
 
 interface PendingRequest<T> {
@@ -104,6 +107,7 @@ export function DocumentViewer({
   const [isReady, setIsReady] = useState(false);
   const [isRendering, setIsRendering] = useState(true);
   const [renderCount, setRenderCount] = useState(0);
+  const [zoom, setZoom] = useState(1);
 
   const inject = (script: string) => webViewRef.current?.injectJavaScript(`${script}; true;`);
 
@@ -226,6 +230,9 @@ export function DocumentViewer({
 	  case 'captureReady':
 		captureRequestRef.current?.resolve();
 		break;
+	  case 'zoomChanged':
+		setZoom(clampZoom(message.zoom));
+		break;
 	  case 'error':
 		setIsRendering(false);
 		onError(message.message);
@@ -248,14 +255,23 @@ export function DocumentViewer({
 		  onMessage={handleMessage}
 		  javaScriptEnabled
 		  setSupportMultipleWindows={false}
+		  // The page handles the pinch itself, so the zoom also works with the buttons and keeps the page width in view.
+		  setBuiltInZoomControls={false}
 		  style={[styles.webView, { backgroundColor: theme.colors.viewerBackground }]}
 		/>
 	  </View>
+	  <ZoomControls
+		zoom={zoom}
+		disabled={!isReady || isRendering}
+		onZoomOut={() => inject(`window.nottingZoomBy(${1 / ZOOM_STEP})`)}
+		onZoomIn={() => inject(`window.nottingZoomBy(${ZOOM_STEP})`)}
+		onReset={() => inject('window.nottingZoomReset()')}
+	  />
 	  {isRendering && (
 		<View style={[styles.loadingOverlay, { backgroundColor: theme.colors.backdrop }]} pointerEvents="none">
 		  <View style={[styles.loadingCard, { backgroundColor: theme.colors.surface }]}>
 			<ActivityIndicator size="small" color={theme.colors.primary} />
-			<Text style={[styles.loadingText, { color: theme.colors.text }]}>Gerando pré-visualização…</Text>
+			<Text style={[styles.loadingText, { color: theme.colors.text }]}>Gerando prÃ©-visualizaÃ§Ã£oâ€¦</Text>
 		  </View>
 		</View>
 	  )}

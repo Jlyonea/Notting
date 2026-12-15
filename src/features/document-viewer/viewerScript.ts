@@ -1,9 +1,11 @@
 import { SEARCH_CORE_SCRIPT } from '../search/searchCore';
+import { MAX_ZOOM, MIN_ZOOM } from './zoom';
 
 /**
  * Script that runs inside the WebView: renders the .docx with docx-preview, maps the preview
  * markers to body blocks and reports the tapped block to React Native. It also searches the text,
- * shows the draft of the content being inserted, exports the rendered pages and prepares screenshots.
+ * shows the draft of the content being inserted, exports the rendered pages, prepares screenshots
+ * and zooms the pages (pinch or buttons; 1 = the whole page width fits the screen).
  */
 export function createViewerScript(markerPrefix: string): string {
   return `
@@ -17,12 +19,19 @@ export function createViewerScript(markerPrefix: string): string {
   var DRAFT_CLASS = 'notting-draft';
   var DRAFT_TARGET_CLASSES = ['notting-draft-delete', 'notting-draft-replaced'];
   var HIGHLIGHT_COLORS = { yellow: '#ffff00', green: '#00ff00', cyan: '#00ffff', magenta: '#ff00ff' };
+  var MIN_ZOOM = ${MIN_ZOOM};
+  var MAX_ZOOM = ${MAX_ZOOM};
   var container = document.getElementById('container');
   var selectedBlock = null;
   var searchQuery = '';
   var searchGroups = [];
   var searchIndex = -1;
+  var savedScrollX = 0;
   var savedScrollY = 0;
+  var savedZoom = 1;
+  var fitScale = 1;
+  var userZoom = 1;
+  var pinch = null;
 
   function post(message) {
 	window.ReactNativeWebView.postMessage(JSON.stringify(message));
@@ -60,15 +69,106 @@ export function createViewerScript(markerPrefix: string): string {
 	}
   }
 
+  // Width of the widest page (or table wider than its page) plus the wrapper padding, at zoom 1.
+  function measureContentWidth() {
+	var wrapper = container.firstElementChild;
+	if (!wrapper) {
+	  return 0;
+	}
+	var pages = wrapper.querySelectorAll('section.docx');
+	if (pages.length === 0) {
+	  return wrapper.scrollWidth;
+	}
+	var widest = 0;
+	for (var i = 0; i < pages.length; i++) {
+	  widest = Math.max(widest, pages[i].offsetWidth, pages[i].scrollWidth);
+	}
+	var style = window.getComputedStyle(wrapper);
+	return widest + (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+  }
+
+  function clampZoom(value) {
+	return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, value || MIN_ZOOM));
+  }
+
+  function applyZoom() {
+	container.style.zoom = String(fitScale * userZoom);
+  }
+
   function fitToWidth() {
 	container.style.zoom = '1';
-	var wrapper = container.firstElementChild;
-	if (!wrapper || !wrapper.scrollWidth) {
+	var width = measureContentWidth();
+	fitScale = width > 0 ? Math.min(1, window.innerWidth / width) : 1;
+	applyZoom();
+  }
+
+  // Changes the zoom keeping the document point under (clientX, clientY) at the same place on the screen.
+  function setZoom(value, clientX, clientY) {
+	var next = clampZoom(value);
+	var oldScale = fitScale * userZoom;
+	var newScale = fitScale * next;
+	var pointX = (window.scrollX + clientX) / oldScale;
+	var pointY = (window.scrollY + clientY) / oldScale;
+	userZoom = next;
+	applyZoom();
+	window.scrollTo(pointX * newScale - clientX, pointY * newScale - clientY);
+	post({ type: 'zoomChanged', zoom: userZoom });
+  }
+
+  function touchDistance(touches) {
+	var dx = touches[0].clientX - touches[1].clientX;
+	var dy = touches[0].clientY - touches[1].clientY;
+	return Math.sqrt(dx * dx + dy * dy);
+  }
+
+  // Pinch: the body is scaled with a transform while the fingers move (smooth), then the real zoom is applied once.
+  document.addEventListener('touchstart', function (event) {
+	if (event.touches.length !== 2) {
 	  return;
 	}
-	var scale = Math.min(1, window.innerWidth / wrapper.scrollWidth);
-	container.style.zoom = String(scale);
+	var distance = touchDistance(event.touches);
+	if (!distance) {
+	  return;
+	}
+	var midX = (event.touches[0].clientX + event.touches[1].clientX) / 2;
+	var midY = (event.touches[0].clientY + event.touches[1].clientY) / 2;
+	pinch = { distance: distance, startZoom: userZoom, ratio: 1, midX: midX, midY: midY };
+	document.body.style.transformOrigin = (window.scrollX + midX) + 'px ' + (window.scrollY + midY) + 'px';
+  }, { passive: true });
+
+  document.addEventListener('touchmove', function (event) {
+	if (!pinch || event.touches.length !== 2) {
+	  return;
+	}
+	event.preventDefault();
+	var target = clampZoom(pinch.startZoom * touchDistance(event.touches) / pinch.distance);
+	pinch.ratio = target / pinch.startZoom;
+	document.body.style.transform = 'scale(' + pinch.ratio + ')';
+  }, { passive: false });
+
+  function endPinch(event) {
+	if (!pinch || event.touches.length >= 2) {
+	  return;
+	}
+	var finished = pinch;
+	pinch = null;
+	document.body.style.transform = '';
+	document.body.style.transformOrigin = '';
+	if (Math.abs(finished.ratio - 1) > 0.01) {
+	  setZoom(finished.startZoom * finished.ratio, finished.midX, finished.midY);
+	}
   }
+
+  document.addEventListener('touchend', endPinch);
+  document.addEventListener('touchcancel', endPinch);
+
+  window.nottingZoomBy = function (factor) {
+	setZoom(userZoom * factor, window.innerWidth / 2, window.innerHeight / 2);
+  };
+
+  window.nottingZoomReset = function () {
+	setZoom(MIN_ZOOM, 0, window.innerHeight / 2);
+  };
 
   function scrollToBlock(blockIndex) {
 	if (blockIndex === null || blockIndex === undefined) {
@@ -374,8 +474,13 @@ export function createViewerScript(markerPrefix: string): string {
 	});
   };
 
+  // The thumbnail always shows the whole page width, whatever zoom the user chose.
   window.nottingPrepareCapture = function () {
+	savedScrollX = window.scrollX;
 	savedScrollY = window.scrollY;
+	savedZoom = userZoom;
+	userZoom = MIN_ZOOM;
+	applyZoom();
 	document.body.classList.add('notting-capturing');
 	window.scrollTo(0, 0);
 	requestAnimationFrame(function () {
@@ -387,7 +492,9 @@ export function createViewerScript(markerPrefix: string): string {
 
   window.nottingFinishCapture = function () {
 	document.body.classList.remove('notting-capturing');
-	window.scrollTo(0, savedScrollY);
+	userZoom = savedZoom;
+	applyZoom();
+	window.scrollTo(savedScrollX, savedScrollY);
   };
 
   window.nottingSetBackground = function (color) {

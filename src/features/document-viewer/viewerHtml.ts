@@ -3,10 +3,12 @@ import { docxPreviewScript, jszipScript } from './vendorScripts.generated';
 import { createViewerScript } from './viewerScript';
 
 const VIEWER_STYLES = `
+  /* docx-preview centers the pages with flexbox: a page wider than the screen would spill to the left, out of reach.
+     Auto margins center a narrow page and fall back to the left edge when the page is wider than the screen. */
   :root { --notting-background: #e9ecef; }
-  html, body { margin: 0; padding: 0; background: var(--notting-background); }
-  .docx-wrapper { padding: 12px !important; background: var(--notting-background) !important; }
-  .docx-wrapper > section.docx { margin-bottom: 12px !important; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25) !important; }
+  html, body { margin: 0; padding: 0; background: var(--notting-background); touch-action: pan-x pan-y; }
+  .docx-wrapper { padding: 12px !important; background: var(--notting-background) !important; align-items: flex-start !important; box-sizing: border-box; width: max-content; min-width: 100%; }
+  .docx-wrapper > section.docx { margin-left: auto !important; margin-right: auto !important; margin-bottom: 12px !important; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25) !important; }
   [data-notting-index] { cursor: pointer; }
   .notting-selected { outline: 3px solid #1e88e5; outline-offset: 2px; background-color: rgba(30, 136, 229, 0.08); }
   mark.notting-match { background: #fff176; color: inherit; padding: 0; border-radius: 2px; }
@@ -31,7 +33,7 @@ export function buildViewerHtml(): string {
 <html>
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5, user-scalable=yes" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
 <style>${VIEWER_STYLES}</style>
 </head>
 <body>
