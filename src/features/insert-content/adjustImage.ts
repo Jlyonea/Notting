@@ -1,6 +1,7 @@
-import { File } from 'expo-file-system';
+import { File, Paths } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 
+import type { ImageFile } from '../../shared/docx/imageBlock';
 import type { InsertImage } from '../../shared/docx/imageParagraph';
 import type { SourceImage } from './pickImage';
 import type { ImageRotation } from './imageSizing';
@@ -17,6 +18,20 @@ export interface PreparedImage extends InsertImage {
 const IMAGE_QUALITY = 0.8;
 const DRAFT_WIDTH_PX = 320;
 const DRAFT_QUALITY = 0.6;
+const DOCUMENT_IMAGE_FILE_NAME = 'notting-document-image';
+
+/**
+ * Copies a picture of the document to the cache and reads its size, so it can be shown, rotated and resized
+ * like a picture chosen by the user.
+ */
+export async function loadDocumentImage(image: ImageFile): Promise<SourceImage> {
+  // A new name each time, so the image components do not show a cached older picture.
+  const file = new File(Paths.cache, `${DOCUMENT_IMAGE_FILE_NAME}-${Date.now()}.${image.extension}`);
+  file.create({ overwrite: true });
+  await file.write(image.data);
+  const rendered = await ImageManipulator.manipulate(file.uri).renderAsync();
+  return { uri: file.uri, width: rendered.width, height: rendered.height, extension: image.extension };
+}
 
 /**
  * Rotates and compresses the chosen image so the document does not grow too much.

@@ -5,6 +5,7 @@ import type { DocxPackage } from './docxPackage';
 import { getBody, getPartDirectory, getRelationshipsPath, readXmlPart, writeXmlPart } from './docxPackage';
 import {
   CONTENT_TYPES_NS,
+  DRAWING_NS,
   IMAGE_RELATIONSHIP_TYPE,
   PACKAGE_RELATIONSHIPS_NS,
   PICTURE_NS,
@@ -64,6 +65,8 @@ const DEFAULT_MAX_WIDTH_EMU = 5486400;
 const FLOATING_TEXT_DISTANCE_EMU = '114300';
 /** Base z-order Word uses for floating drawings; each drawing id gets its own value. */
 const BASE_RELATIVE_HEIGHT = 251658240;
+/** wp children an inline frame keeps from a floating one, in schema order (a:graphic comes after them). */
+const INLINE_FRAME_CHILDREN = ['extent', 'effectExtent', 'docPr', 'cNvGraphicFramePr'];
 const CONTENT_TYPES_PATH = '[Content_Types].xml';
 
 const IMAGE_CONTENT_TYPES: Record<ImageExtension, string> = {
@@ -217,7 +220,99 @@ export function createImageParagraph(document: Document, options: ImageParagraph
  */
 export function createFloatingImageRun(document: Document, options: FloatingImageOptions): Element {
   const { relationshipId, drawingId, extent, side } = options;
-  const anchor = createElement(
+  const anchor = createFloatingFrame(document, drawingId, side, [
+	createElement(document, 'wp:extent', { cx: String(extent.cx), cy: String(extent.cy) }),
+	createElement(document, 'wp:effectExtent', { l: '0', t: '0', r: '0', b: '0' }),
+  ], createPictureElements(document, relationshipId, drawingId, extent));
+  return createElement(document, 'w:r', {}, [createElement(document, 'w:drawing', {}, [anchor])]);
+}
+
+/**
+ * Replaces an inline drawing frame (wp:inline) by a floating one on the given side, keeping the picture, its size,
+ * name and crop. Returns the new frame.
+ */
+export function convertToFloatingFrame(document: Document, inline: Element, side: FloatingImageSide): Element {
+  const extent = findDrawingChild(inline, 'extent');
+  if (!extent) {
+	throw new Error('The image has no size (wp:extent).');
+  }
+  const effectExtent =
+	findDrawingChild(inline, 'effectExtent') ?? createElement(document, 'wp:effectExtent', { l: '0', t: '0', r: '0', b: '0' });
+  const pictureElements = getChildElements(inline).filter((child) => child !== extent && child !== effectExtent);
+  const drawingId = Number(findDrawingChild(inline, 'docPr')?.getAttribute('id')) || 0;
+  const anchor = createFloatingFrame(document, drawingId, side, [extent, effectExtent], pictureElements);
+  inline.parentNode?.replaceChild(anchor, inline);
+  return anchor;
+}
+
+/**
+ * Replaces a floating drawing frame (wp:anchor) by an inline one, keeping the picture, its size, name and crop.
+ * Returns the new frame.
+ */
+export function convertToInlineFrame(document: Document, anchor: Element): Element {
+  const kept = getChildElements(anchor).filter(
+	(child) =>
+	  (child.namespaceURI === WORD_DRAWING_NS && INLINE_FRAME_CHILDREN.includes(child.localName ?? '')) ||
+	  (child.namespaceURI === DRAWING_NS && child.localName === 'graphic'),
+  );
+  const inline = createElement(document, 'wp:inline', { distT: '0', distB: '0', distL: '0', distR: '0' }, kept);
+  anchor.parentNode?.replaceChild(inline, anchor);
+  return inline;
+}
+
+/**
+ * Moves a floating drawing frame to one side of the text column.
+ */
+export function setFloatingSide(document: Document, anchor: Element, side: FloatingImageSide): void {
+  const positionH = createElement(document, 'wp:positionH', { relativeFrom: 'column' }, [
+	createTextElement(document, 'wp:align', side),
+  ]);
+  const current = findDrawingChild(anchor, 'positionH');
+  if (current) {
+	anchor.replaceChild(positionH, current);
+  } else {
+	anchor.insertBefore(positionH, findDrawingChild(anchor, 'positionV') ?? findDrawingChild(anchor, 'extent') ?? null);
+  }
+}
+
+/** Reads the size of a drawing frame on the page, or null when it is missing. */
+export function readDrawingExtent(frame: Element): ImageExtent | null {
+  const extent = findDrawingChild(frame, 'extent');
+  const cx = Number(extent?.getAttribute('cx'));
+  const cy = Number(extent?.getAttribute('cy'));
+  return cx > 0 && cy > 0 ? { cx, cy } : null;
+}
+
+/** Sets the size of a drawing frame on the page and of its picture. */
+export function setDrawingExtent(frame: Element, extent: ImageExtent): void {
+  // The picture size is a:xfrm/a:ext; other a:ext elements (a:extLst) are extensions, not sizes.
+  const transform = findFirstElement(frame, DRAWING_NS, 'xfrm');
+  const pictureSize = transform
+	? getChildElements(transform).find((child) => child.namespaceURI === DRAWING_NS && child.localName === 'ext')
+	: undefined;
+  const sizes = [findDrawingChild(frame, 'extent'), pictureSize];
+  sizes.forEach((size) => {
+	size?.setAttribute('cx', String(extent.cx));
+	size?.setAttribute('cy', String(extent.cy));
+  });
+}
+
+function findDrawingChild(frame: Element, localName: string): Element | undefined {
+  return getChildElements(frame).find((child) => child.namespaceURI === WORD_DRAWING_NS && child.localName === localName);
+}
+
+/**
+ * Creates a floating frame with square text wrapping on one side of the column, aligned with the paragraph top.
+ * sizeElements are wp:extent and wp:effectExtent; pictureElements are wp:docPr, the frame locks and the picture.
+ */
+function createFloatingFrame(
+  document: Document,
+  drawingId: number,
+  side: FloatingImageSide,
+  sizeElements: Element[],
+  pictureElements: Element[],
+): Element {
+  return createElement(
 	document,
 	'wp:anchor',
 	{
@@ -238,13 +333,11 @@ export function createFloatingImageRun(document: Document, options: FloatingImag
 	  createElement(document, 'wp:positionV', { relativeFrom: 'paragraph' }, [
 		createTextElement(document, 'wp:posOffset', '0'),
 	  ]),
-	  createElement(document, 'wp:extent', { cx: String(extent.cx), cy: String(extent.cy) }),
-	  createElement(document, 'wp:effectExtent', { l: '0', t: '0', r: '0', b: '0' }),
+	  ...sizeElements,
 	  createElement(document, 'wp:wrapSquare', { wrapText: 'bothSides' }),
-	  ...createPictureElements(document, relationshipId, drawingId, extent),
+	  ...pictureElements,
 	],
   );
-  return createElement(document, 'w:r', {}, [createElement(document, 'w:drawing', {}, [anchor])]);
 }
 
 function createTextElement(document: Document, qualifiedName: string, text: string): Element {

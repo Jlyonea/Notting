@@ -62,6 +62,8 @@ import { ThemeProvider } from './src/features/settings/ThemeProvider';
 import { VersionsModal } from './src/features/versions/VersionsModal';
 import type { ParagraphEdit } from './src/shared/docx/editBlock';
 import { deleteBlock, editParagraph, getBlockDetails } from './src/shared/docx/editBlock';
+import type { ImageBlockEdit } from './src/shared/docx/imageBlock';
+import { editImageBlock } from './src/shared/docx/imageBlock';
 import type { InsertContent } from './src/shared/docx/insertContent';
 import { insertContent } from './src/shared/docx/insertContent';
 import { createPreviewBase64 } from './src/shared/docx/previewMarkers';
@@ -471,6 +473,19 @@ function NottingApp() {
 	});
   };
 
+  const handleEditImage = (edit: ImageBlockEdit) => {
+	if (!activeDocument || !selection) {
+	  return;
+	}
+	const { data } = activeDocument;
+	const { blockIndex } = selection;
+	runTask('Não foi possível editar a imagem', async (showProgress) => {
+	  showProgress('Aplicando edição…');
+	  const result = await editImageBlock(data, blockIndex, edit);
+	  await applyEdit(data, result.data, result.focusIndex, blockIndex);
+	});
+  };
+
   const handleDeleteBlock = () => {
 	if (!activeDocument || !selection) {
 	  return;
@@ -752,6 +767,7 @@ function NottingApp() {
 			onDraftChange={setDraft}
 			onInsert={handleInsert}
 			onEdit={handleEditBlock}
+			onEditImage={handleEditImage}
 			onDelete={handleDeleteBlock}
 			onCancel={handleCancelSelection}
 		  />

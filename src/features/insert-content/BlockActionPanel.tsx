@@ -8,11 +8,11 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  useWindowDimensions,
   View,
 } from 'react-native';
 
 import type { BlockDetails, BlockRestriction, ParagraphEdit } from '../../shared/docx/editBlock';
+import type { ImageBlockEdit } from '../../shared/docx/imageBlock';
 import type { InsertContent, InsertPosition, TextPlacement } from '../../shared/docx/insertContent';
 import type { HighlightColor, ParagraphAlignment, TextStyle } from '../../shared/docx/textParagraph';
 import { ActionMenu } from '../../shared/ui/ActionMenu';
@@ -25,12 +25,12 @@ import { SegmentedControl } from '../../shared/ui/SegmentedControl';
 import { Slider } from '../../shared/ui/Slider';
 import { RADIUS, SPACING } from '../../shared/ui/theme';
 import { useTheme } from '../../shared/ui/themeContext';
-import { useKeyboardHeight } from '../../shared/ui/useKeyboardHeight';
 import type { BlockSelection, DraftMode, ViewerDraft } from '../document-viewer/DocumentViewer';
 import type { PreparedImage } from './adjustImage';
-import { prepareImage } from './adjustImage';
+import { loadDocumentImage, prepareImage } from './adjustImage';
 import type { ImageRotation } from './imageSizing';
 import {
+  clampImageWidthPercent,
   DEFAULT_IMAGE_WIDTH_PERCENT,
   fitWidthForTextBeside,
   MAX_IMAGE_WIDTH_PERCENT,
@@ -38,7 +38,6 @@ import {
   rotateClockwise,
   toImageWidthRatio,
 } from './imageSizing';
-import { getPanelLayout } from './panelLayout';
 import type { ImageSource, SourceImage } from './pickImage';
 import { pickImage } from './pickImage';
 
@@ -52,6 +51,8 @@ interface BlockActionPanelProps {
   onDraftChange: (draft: ViewerDraft | null) => void;
   onInsert: (content: InsertContent) => void;
   onEdit: (edit: ParagraphEdit) => void;
+  /** Edits an image block: the picture and the text attached to it. */
+  onEditImage: (edit: ImageBlockEdit) => void;
   onDelete: () => void;
   onCancel: () => void;
 }
@@ -112,6 +113,11 @@ const TEXT_PLACEMENT_OPTIONS: { value: TextPlacement; label: string }[] = [
   { value: 'beside', label: '↔ Ao lado' },
 ];
 
+const POSITION_OPTIONS: { value: InsertPosition; icon: string; label: string }[] = [
+  { value: 'before', icon: '⬆', label: 'Inserir antes' },
+  { value: 'after', icon: '⬇', label: 'Inserir depois' },
+];
+
 const ALIGNMENT_ICON_BARS = [18, 11, 18, 11];
 
 const ALIGNMENT_ICON_JUSTIFY: Record<ParagraphAlignment, 'flex-start' | 'center' | 'flex-end'> = {
@@ -129,16 +135,13 @@ export function BlockActionPanel({
   onDraftChange,
   onInsert,
   onEdit,
+  onEditImage,
   onDelete,
   onCancel,
 }: BlockActionPanelProps) {
   const { theme } = useTheme();
   const { colors, status } = theme;
   const { showError } = useErrorDialog();
-  const { height: windowHeight } = useWindowDimensions();
-  const keyboardHeight = useKeyboardHeight();
-  const isKeyboardOpen = keyboardHeight > 0;
-  const layout = getPanelLayout(windowHeight, keyboardHeight);
   const blockIndex = selection?.blockIndex ?? null;
   // Tapping the same block again keeps what was typed; a different spot starts over.
   const selectionKey = selection
@@ -164,17 +167,25 @@ export function BlockActionPanel({
   const [details, setDetails] = useState<BlockDetails | null>(null);
   const [isLoadingDetails, setIsLoadingDetails] = useState(false);
   const [editText, setEditText] = useState('');
+  // When editing an image block: the picture of the document is shown as is until the user rotates, replaces or removes it.
+  const [isOriginalImage, setIsOriginalImage] = useState(false);
+  const [isImageRemoved, setIsImageRemoved] = useState(false);
+  const [isLoadingImage, setIsLoadingImage] = useState(false);
   const imageRequestRef = useRef(0);
+  const documentImageRequestRef = useRef(0);
   const inputRef = useRef<TextInput>(null);
+
+  const imageDetails = mode === 'edit' ? (details?.image ?? null) : null;
+  const isImageEdit = imageDetails !== null;
 
   // An empty line or the empty page area works like a text editor: the user just writes there.
   const isQuickWrite =
 	selection !== null && (selection.isBlank === true || selection.position != null) && !showAllActions;
   const replaceBlank = isQuickWrite && selection?.isBlank === true;
 
-  // A new spot starts a fresh action.
+  // A new spot starts a fresh action. Tapping an image opens it for editing.
   useEffect(() => {
-	setMode('insert');
+	setMode(selection?.isImage === true ? 'edit' : 'insert');
 	setPosition(selection?.position ?? 'after');
 	setText('');
 	setTextStyle(EMPTY_STYLE);
@@ -241,6 +252,44 @@ export function BlockActionPanel({
 	}
   }, [mode, details]);
 
+  // Editing an image starts from its current picture, size and position; leaving the image edit starts over.
+  useEffect(() => {
+	const requestId = ++documentImageRequestRef.current;
+	setRotation(0);
+	setSourceImage(null);
+	setIsOriginalImage(false);
+	setIsImageRemoved(false);
+	setIsLoadingImage(false);
+	if (!imageDetails) {
+	  setImageWidthPercent(DEFAULT_IMAGE_WIDTH_PERCENT);
+	  setImageAlignment('center');
+	  setTextPlacement('below');
+	  return;
+	}
+	setImageWidthPercent(clampImageWidthPercent(imageDetails.widthRatio * 100));
+	setImageAlignment(imageDetails.alignment);
+	setTextPlacement(imageDetails.textPlacement);
+	if (!imageDetails.file) {
+	  return;
+	}
+	setIsLoadingImage(true);
+	loadDocumentImage(imageDetails.file)
+	  .then((loaded) => {
+		if (requestId === documentImageRequestRef.current) {
+		  setIsOriginalImage(true);
+		  setSourceImage(loaded);
+		}
+	  })
+	  .catch(() => {
+		// Without a preview the picture still stays in the document and can be resized, moved or replaced.
+	  })
+	  .finally(() => {
+		if (requestId === documentImageRequestRef.current) {
+		  setIsLoadingImage(false);
+		}
+	  });
+  }, [imageDetails]);
+
   useEffect(() => {
 	if (!sourceImage) {
 	  imageRequestRef.current += 1;
@@ -305,7 +354,8 @@ export function BlockActionPanel({
 	  return null;
 	}
 	if (mode === 'edit') {
-	  if (details.editRestriction) {
+	  // Without a preview of the kept picture the draft would hide it, so the page stays as it is.
+	  if (details.editRestriction || (isImageEdit && !isImageRemoved && !preparedImage)) {
 		return null;
 	  }
 	  return {
@@ -319,6 +369,7 @@ export function BlockActionPanel({
 		imageAlignment,
 		textAlignment,
 		textPlacement,
+		linkedBlockIndex: imageDetails?.textBlockIndex ?? undefined,
 	  };
 	}
 	return details.deleteRestriction ? null : { blockIndex, mode, position: 'after', text: '' };
@@ -349,12 +400,24 @@ export function BlockActionPanel({
 		// Leaves room for the image options instead of the keyboard.
 		inputRef.current?.blur();
 		Keyboard.dismiss();
+		documentImageRequestRef.current += 1;
+		setIsLoadingImage(false);
+		setIsOriginalImage(false);
+		setIsImageRemoved(false);
 		setRotation(0);
 		setSourceImage(picked);
 	  }
 	} catch (error) {
 	  showError('Não foi possível usar a imagem', error);
 	}
+  };
+
+  const handleRemoveImage = () => {
+	documentImageRequestRef.current += 1;
+	setIsLoadingImage(false);
+	setIsOriginalImage(false);
+	setIsImageRemoved(isImageEdit);
+	setSourceImage(null);
   };
 
   const handleTextPlacementChange = (next: TextPlacement) => {
@@ -397,12 +460,37 @@ export function BlockActionPanel({
   const isStyleChanged = details !== null && !isSameStyle(textStyle, details.style);
   const isAlignmentChanged = details !== null && textAlignment !== null && textAlignment !== details.alignment;
 
+  // An image of the document is only written again when it was rotated or replaced.
+  const isImageReplaced = isImageEdit && preparedImage !== null && (!isOriginalImage || rotation !== 0);
+  const isImageWidthChanged =
+	imageDetails !== null && imageWidthPercent !== clampImageWidthPercent(imageDetails.widthRatio * 100);
+  const isImageAlignmentChanged = imageDetails !== null && imageAlignment !== imageDetails.alignment;
+  const isTextPlacementChanged =
+	imageDetails !== null && editText.trim().length > 0 && textPlacement !== imageDetails.textPlacement;
+  const isImageChanged =
+	isImageRemoved || isImageReplaced || isImageWidthChanged || isImageAlignmentChanged || isTextPlacementChanged;
+
   const handleEdit = () => {
 	// Formatting is only sent when it changed, so a paragraph with mixed formatting keeps it.
-	onEdit({
-	  text: editText,
+	const formatting = {
 	  textStyle: isStyleChanged ? textStyle : undefined,
 	  textAlignment: isAlignmentChanged && textAlignment ? textAlignment : undefined,
+	};
+	if (isImageEdit) {
+	  onEditImage({
+		text: editText,
+		...formatting,
+		textPlacement,
+		widthRatio: isImageWidthChanged ? toImageWidthRatio(imageWidthPercent) : undefined,
+		alignment: isImageAlignmentChanged ? imageAlignment : undefined,
+		replacement: isImageReplaced ? buildImage() : undefined,
+		removeImage: isImageRemoved,
+	  });
+	  return;
+	}
+	onEdit({
+	  text: editText,
+	  ...formatting,
 	  textPlacement,
 	  image: buildImage(),
 	});
@@ -413,9 +501,13 @@ export function BlockActionPanel({
   const canEdit =
 	!isBusy &&
 	!isPreparingImage &&
+	!isLoadingImage &&
 	details !== null &&
 	!details.editRestriction &&
-	(editText !== details.text || isStyleChanged || isAlignmentChanged || preparedImage !== null);
+	(editText !== details.text ||
+	  isStyleChanged ||
+	  isAlignmentChanged ||
+	  (isImageEdit ? isImageChanged : preparedImage !== null));
   const canDelete = !isBusy && details !== null && !details.deleteRestriction;
 
   const highlightSwatch = HIGHLIGHTS.find((highlight) => highlight.value === (textStyle.highlight ?? null))?.swatch ?? null;
@@ -502,32 +594,64 @@ export function BlockActionPanel({
 	);
   };
 
-  const composerPlaceholder =
-	mode === 'edit'
+  const renderPositionButtons = () => (
+	<View style={[styles.positionGroup, { borderColor: colors.border }]}>
+	  {POSITION_OPTIONS.map((option, index) => {
+		const isSelected = position === option.value;
+		return (
+		  <Pressable
+			key={option.value}
+			accessibilityRole="button"
+			accessibilityLabel={option.label}
+			accessibilityState={{ selected: isSelected, disabled: isBusy }}
+			disabled={isBusy}
+			onPress={() => setPosition(option.value)}
+			hitSlop={4}
+			style={({ pressed }) => [
+			  styles.positionButton,
+			  index > 0 && { borderLeftWidth: 1, borderLeftColor: colors.border },
+			  { backgroundColor: isSelected ? colors.selection : colors.surfaceAlt },
+			  pressed && styles.pressed,
+			]}
+		  >
+			<Text style={[styles.positionIcon, { color: isSelected ? colors.primary : colors.textSecondary }]}>
+			  {option.icon}
+			</Text>
+		  </Pressable>
+		);
+	  })}
+	</View>
+  );
+
+  const composerPlaceholder = isImageEdit
+	? 'Texto da imagem (opcional)'
+	: mode === 'edit'
 	  ? 'Texto do parágrafo'
 	  : isQuickWrite
 		? 'Escreva aqui… (ou anexe uma foto 📎)'
 		: 'Anotação (opcional se houver imagem)';
 
+  const showPositionButtons = mode === 'insert' && !isQuickWrite;
+  const hasImageCard = sourceImage !== null || (isImageEdit && !isImageRemoved);
+
+  const renderThumbnail = () => {
+	if (preparedImage && !isPreparingImage) {
+	  return <Image source={{ uri: preparedImage.previewUri }} style={styles.thumbnailImage} resizeMode="contain" />;
+	}
+	if (isPreparingImage || isLoadingImage) {
+	  return <ActivityIndicator color={colors.primary} />;
+	}
+	// A picture the app cannot show (EMF, SVG…) stays in the document.
+	return <Text style={[styles.thumbnailPlaceholder, { color: colors.textMuted }]}>🖼</Text>;
+  };
+
   const renderComposer = () => (
 	<>
-	  {mode === 'insert' && !isQuickWrite && !isKeyboardOpen && (
-		<SegmentedControl
-		  options={[
-			{ value: 'before', label: '⬆ Antes' },
-			{ value: 'after', label: '⬇ Depois' },
-		  ]}
-		  value={position}
-		  disabled={isBusy}
-		  onChange={setPosition}
-		/>
-	  )}
-
 	  <TextInput
 		ref={inputRef}
 		style={[
 		  styles.input,
-		  { maxHeight: layout.inputMaxHeight, color: colors.text, backgroundColor: colors.inputBackground, borderColor: colors.border },
+		  { color: colors.text, backgroundColor: colors.inputBackground, borderColor: colors.border },
 		]}
 		value={composerText}
 		onChangeText={setComposerText}
@@ -538,6 +662,7 @@ export function BlockActionPanel({
 	  />
 
 	  <View style={styles.formatRow}>
+		{showPositionButtons && renderPositionButtons()}
 		<IconButton
 		  icon="B"
 		  accessibilityLabel="Negrito"
@@ -572,29 +697,33 @@ export function BlockActionPanel({
 		  </Text>
 		  <Text style={[styles.styleToggleCaret, { color: colors.textSecondary }]}>{isStyleOpen ? '▴' : '▾'}</Text>
 		</Pressable>
-		<AppButton
-		  label={sourceImage ? 'Trocar imagem' : 'Anexar'}
-		  icon="📎"
-		  variant="neutral"
-		  compact
-		  disabled={isBusy}
-		  style={styles.attachButton}
-		  onPress={() => setIsAttachMenuOpen(true)}
-		/>
+		{showPositionButtons ? (
+		  // The before/after buttons take part of the row, so the attach button shows only its icon.
+		  <IconButton
+			icon="📎"
+			accessibilityLabel={hasImageCard ? 'Trocar imagem' : 'Anexar imagem'}
+			disabled={isBusy}
+			onPress={() => setIsAttachMenuOpen(true)}
+		  />
+		) : (
+		  <AppButton
+			label={hasImageCard ? 'Trocar' : 'Anexar'}
+			icon="📎"
+			variant="neutral"
+			compact
+			disabled={isBusy}
+			style={styles.attachButton}
+			onPress={() => setIsAttachMenuOpen(true)}
+		  />
+		)}
 	  </View>
 
 	  {isStyleOpen && renderStylePicker()}
 
-	  {sourceImage ? (
+	  {hasImageCard ? (
 		<View style={[styles.imageCard, { borderColor: colors.border, backgroundColor: colors.surfaceAlt }]}>
 		  <View style={styles.imageMain}>
-			<View style={[styles.thumbnail, { backgroundColor: colors.surface }]}>
-			  {preparedImage && !isPreparingImage ? (
-				<Image source={{ uri: preparedImage.previewUri }} style={styles.thumbnailImage} resizeMode="contain" />
-			  ) : (
-				<ActivityIndicator color={colors.primary} />
-			  )}
-			</View>
+			<View style={[styles.thumbnail, { backgroundColor: colors.surface }]}>{renderThumbnail()}</View>
 			<View style={styles.imageActions}>
 			  <View style={styles.row}>
 				<Text style={[styles.imageSizeLabel, { color: colors.textMuted }]} numberOfLines={1}>
@@ -604,10 +733,10 @@ export function BlockActionPanel({
 				<IconButton
 				  icon="↻"
 				  accessibilityLabel="Girar 90 graus"
-				  disabled={isBusy || isPreparingImage}
+				  disabled={isBusy || isPreparingImage || sourceImage === null}
 				  onPress={() => setRotation(rotateClockwise)}
 				/>
-				<IconButton icon="🗑" accessibilityLabel="Remover imagem" disabled={isBusy} onPress={() => setSourceImage(null)} />
+				<IconButton icon="🗑" accessibilityLabel="Remover imagem" disabled={isBusy} onPress={handleRemoveImage} />
 			  </View>
 			  <Slider
 				value={imageWidthPercent}
@@ -678,11 +807,11 @@ export function BlockActionPanel({
 	renderDetailsState() ?? (
 	  <>
 		{renderComposer()}
-		{!isKeyboardOpen && (
-		  <Text style={[styles.helper, { color: colors.textMuted }]}>
-			Imagens que o parágrafo já tem continuam no lugar.
-		  </Text>
-		)}
+		<Text style={[styles.helper, { color: colors.textMuted }]}>
+		  {isImageEdit
+			? 'Apague o texto para deixar só a imagem, ou remova a imagem 🗑 para deixar só o texto.'
+			: 'Imagens que o parágrafo já tem continuam no lugar.'}
+		</Text>
 	  </>
 	);
 
@@ -739,19 +868,16 @@ export function BlockActionPanel({
 		  {renderConfirm(true)}
 		</View>
 
-		{/* While typing, the keyboard needs the space; the action can be changed after closing it. */}
-		{!isKeyboardOpen && (
-		  <SegmentedControl
-			options={[
-			  { value: 'insert', label: '➕ Inserir' },
-			  { value: 'edit', label: '✏️ Editar' },
-			  { value: 'delete', label: '🗑 Excluir' },
-			]}
-			value={mode}
-			disabled={isBusy}
-			onChange={setMode}
-		  />
-		)}
+		<SegmentedControl
+		  options={[
+			{ value: 'insert', label: '➕ Inserir' },
+			{ value: 'edit', label: '✏️ Editar' },
+			{ value: 'delete', label: '🗑 Excluir' },
+		  ]}
+		  value={mode}
+		  disabled={isBusy}
+		  onChange={setMode}
+		/>
 	  </>
 	);
   };
@@ -759,7 +885,7 @@ export function BlockActionPanel({
   return (
 	<View style={[styles.panel, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
 	  <ScrollView
-		style={{ maxHeight: layout.scrollMaxHeight }}
+		style={styles.scroll}
 		contentContainerStyle={styles.content}
 		keyboardShouldPersistTaps="handled"
 	  >
@@ -784,6 +910,9 @@ const styles = StyleSheet.create({
   },
   hintPanel: {
 	padding: SPACING.md,
+  },
+  scroll: {
+	maxHeight: 340,
   },
   content: {
 	padding: SPACING.md,
@@ -811,6 +940,7 @@ const styles = StyleSheet.create({
   },
   input: {
 	minHeight: 52,
+	maxHeight: 140,
 	borderWidth: 1,
 	borderRadius: RADIUS.md,
 	padding: SPACING.sm + 2,
@@ -910,6 +1040,25 @@ const styles = StyleSheet.create({
   thumbnailImage: {
 	width: '100%',
 	height: '100%',
+  },
+  thumbnailPlaceholder: {
+	fontSize: 32,
+  },
+  positionGroup: {
+	flexDirection: 'row',
+	height: 40,
+	borderWidth: 1,
+	borderRadius: RADIUS.md,
+	overflow: 'hidden',
+  },
+  positionButton: {
+	width: 34,
+	alignItems: 'center',
+	justifyContent: 'center',
+  },
+  positionIcon: {
+	fontSize: 16,
+	fontWeight: '700',
   },
   imageActions: {
 	flex: 1,

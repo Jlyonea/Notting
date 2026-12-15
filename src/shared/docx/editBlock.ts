@@ -1,21 +1,33 @@
-import type { Document, Element, Node } from '@xmldom/xmldom';
+import type { Document, Element } from '@xmldom/xmldom';
 
 import { getBodyBlocks } from './bodyBlocks';
 import { loadDocxPackage, saveDocxPackage } from './docxPackage';
+import type { ImageBlockDetails } from './imageBlock';
+import { readImageBlockContent } from './imageBlock';
 import type { InsertImage } from './imageParagraph';
 import { addImageDrawing, createFloatingImageRun, createImageParagraph } from './imageParagraph';
 import type { TextPlacement } from './insertContent';
-import { MARKUP_COMPATIBILITY_NS, WORD_NS } from './namespaces';
+import {
+  containsMedia,
+  ensureEndingParagraph,
+  extractParagraphText,
+  findTemplateRunProperties,
+  findWordChild,
+  hasSectionBreak,
+  isClearingBreakRun,
+  replaceText,
+} from './paragraphContent';
 import type { ParagraphAlignment, TextStyle } from './textParagraph';
 import {
-  applyTextStyle,
   createClearingBreakRun,
-  createTextRun,
   readParagraphAlignment,
   readTextStyle,
   setParagraphAlignment,
+  setParagraphKeepNext,
 } from './textParagraph';
-import { createElement, findElements, findFirstElement, getChildElements, isElement } from './xml';
+import { getChildElements } from './xml';
+
+export { extractParagraphText } from './paragraphContent';
 
 export type BlockKind = 'paragraph' | 'table' | 'contentControl';
 
@@ -24,11 +36,14 @@ export type BlockRestriction = 'table' | 'contentControl' | 'sectionBreak';
 
 export interface BlockDetails {
   kind: BlockKind;
+  /** The paragraph text; for an image block, the text attached to the image. */
   text: string;
   /** Bold, color and highlight set on the first text run (or on the paragraph mark when there is no text). */
   style: Required<TextStyle>;
   /** Alignment set on the paragraph, or null when the paragraph style decides. */
   alignment: ParagraphAlignment | null;
+  /** Set when the block is a picture on its own (edited with editImageBlock); null otherwise. */
+  image: ImageBlockDetails | null;
   editRestriction: BlockRestriction | null;
   deleteRestriction: BlockRestriction | null;
 }
@@ -51,29 +66,17 @@ export interface EditBlockResult {
   focusIndex: number;
 }
 
-/** Paragraph children that are kept when the paragraph text is replaced. */
-const KEPT_PARAGRAPH_CHILDREN = [
-  'pPr',
-  'bookmarkStart',
-  'bookmarkEnd',
-  'commentRangeStart',
-  'commentRangeEnd',
-  'permStart',
-  'permEnd',
-];
-const MEDIA_ELEMENTS = ['drawing', 'pict', 'object'];
-const SKIPPED_TEXT_CONTAINERS = ['pPr', 'rPr', 'drawing', 'pict', 'object', 'txbxContent'];
-const TEXT_ELEMENTS = ['t', 'tab', 'br', 'cr'];
-const CLEARING_BREAK_VALUES = ['left', 'right', 'all'];
-const NON_RUN_PROPERTIES = ['ins', 'del', 'moveFrom', 'moveTo', 'rPrChange'];
-const NO_FORMATTING: Pick<BlockDetails, 'style' | 'alignment'> = {
+const NO_FORMATTING: Pick<BlockDetails, 'style' | 'alignment' | 'image'> = {
   style: { bold: false, color: null, highlight: null },
   alignment: null,
+  image: null,
 };
 
 export async function getBlockDetails(data: Uint8Array, blockIndex: number): Promise<BlockDetails> {
-  const { document } = await loadDocxPackage(data);
-  return describeBlock(getBlock(document, blockIndex));
+  const docxPackage = await loadDocxPackage(data);
+  const details = describeBlock(getBlock(docxPackage.document, blockIndex));
+  const imageContent = details.kind === 'paragraph' ? await readImageBlockContent(docxPackage, blockIndex) : null;
+  return imageContent ? { ...details, ...imageContent } : details;
 }
 
 export function describeBlock(block: Element): BlockDetails {
@@ -88,53 +91,18 @@ export function describeBlock(block: Element): BlockDetails {
 	text: extractParagraphText(block),
 	style: readTextStyle(findTemplateRunProperties(block)),
 	alignment: readParagraphAlignment(block),
+	image: null,
 	editRestriction: null,
 	deleteRestriction: hasSectionBreak(block) ? 'sectionBreak' : null,
   };
 }
 
 /**
- * Returns the visible text of a paragraph: tabs become "\t" and line breaks become "\n".
- * Text inside images, shapes and text boxes is ignored.
- */
-export function extractParagraphText(paragraph: Element): string {
-  let text = '';
-  const visit = (node: Node) => {
-	if (!isElement(node)) {
-	  return;
-	}
-	if (isMarkupCompatibility(node) || (node.namespaceURI === WORD_NS && SKIPPED_TEXT_CONTAINERS.includes(node.localName ?? ''))) {
-	  return;
-	}
-	if (node.namespaceURI === WORD_NS) {
-	  if (node.localName === 't') {
-		text += node.textContent ?? '';
-		return;
-	  }
-	  if (node.localName === 'tab') {
-		text += '\t';
-		return;
-	  }
-	  if (node.localName === 'br' || node.localName === 'cr') {
-		if (!isClearingBreak(node)) {
-		  text += '\n';
-		}
-		return;
-	  }
-	}
-	for (let i = 0; i < node.childNodes.length; i++) {
-	  visit(node.childNodes.item(i));
-	}
-  };
-  getChildElements(paragraph).forEach(visit);
-  return text;
-}
-
-/**
  * Edits a paragraph, keeping its paragraph properties, bookmarks and images.
  * When the text or its formatting changes, the text becomes a single run with the formatting of the first text run
  * (or of the paragraph mark when there is no text) plus the new formatting; otherwise the runs are kept as they are.
- * A new image goes in a paragraph of its own above the paragraph (text below it) or below it (text above it).
+ * A new image goes in a paragraph of its own above the paragraph (text below it) or below it (text above it), linked to
+ * the text with "keep with next" (see editImageBlock).
  * With the text beside it, the image floats at the start of the paragraph and a final break keeps the next blocks below it.
  */
 export async function editParagraph(data: Uint8Array, blockIndex: number, edit: ParagraphEdit): Promise<EditBlockResult> {
@@ -159,7 +127,7 @@ export async function editParagraph(data: Uint8Array, blockIndex: number, edit: 
   const drawing = await addImageDrawing(docxPackage, image);
   if (edit.textPlacement === 'beside' && edit.text.trim()) {
 	const side = image.alignment === 'right' ? 'right' : 'left';
-	const paragraphProperties = getChildElements(paragraph).find((child) => isWordElement(child, 'pPr'));
+	const paragraphProperties = findWordChild(paragraph, 'pPr');
 	const start = paragraphProperties ? paragraphProperties.nextSibling : paragraph.firstChild;
 	paragraph.insertBefore(createFloatingImageRun(document, { ...drawing, side }), start);
 	if (!getChildElements(paragraph).some(isClearingBreakRun)) {
@@ -169,35 +137,10 @@ export async function editParagraph(data: Uint8Array, blockIndex: number, edit: 
   }
   const imageParagraph = createImageParagraph(document, { ...drawing, alignment: image.alignment });
   const isImageBelow = edit.textPlacement === 'above';
+  // "Keep with next" links the image to its text, so it can be edited with the image later.
+  setParagraphKeepNext(document, isImageBelow ? paragraph : imageParagraph, true);
   paragraph.parentNode?.insertBefore(imageParagraph, isImageBelow ? paragraph.nextSibling : paragraph);
   return { data: await saveDocxPackage(docxPackage), focusIndex: blockIndex };
-}
-
-/**
- * Replaces the text runs of a paragraph by one run, keeping media, clearing breaks and the other kept children.
- */
-function replaceText(document: Document, paragraph: Element, text: string, style: TextStyle | undefined): void {
-  const templateProperties = findTemplateRunProperties(paragraph);
-  const runProperties = style ? applyTextStyle(document, templateProperties, style) : templateProperties;
-  const removed: Element[] = [];
-  for (const child of getChildElements(paragraph)) {
-	if (child.namespaceURI === WORD_NS && KEPT_PARAGRAPH_CHILDREN.includes(child.localName ?? '')) {
-	  continue;
-	}
-	if (isClearingBreakRun(child)) {
-	  // Layout, not text: keeps the next blocks below a floating image.
-	  continue;
-	}
-	if (containsMedia(child)) {
-	  removeTextOutsideMedia(child);
-	} else {
-	  removed.push(child);
-	}
-  }
-
-  const newRun = createTextRun(document, text, runProperties);
-  paragraph.insertBefore(newRun, removed[0] ?? null);
-  removed.forEach((child) => paragraph.removeChild(child));
 }
 
 /**
@@ -219,11 +162,7 @@ export async function deleteBlock(data: Uint8Array, blockIndex: number): Promise
 
   const nextSibling = block.nextSibling;
   parent.removeChild(block);
-  const remaining = getBodyBlocks(document);
-  const lastBlock = remaining[remaining.length - 1];
-  if (!lastBlock || lastBlock.localName === 'tbl') {
-	parent.insertBefore(createElement(document, 'w:p'), lastBlock ? lastBlock.nextSibling : nextSibling);
-  }
+  ensureEndingParagraph(document, parent, nextSibling);
 
   const count = getBodyBlocks(document).length;
   return { data: await saveDocxPackage(docxPackage), focusIndex: Math.min(blockIndex, count - 1) };
@@ -246,90 +185,4 @@ function getBlock(document: Document, blockIndex: number): Element {
 	throw new Error(`Block index ${blockIndex} is out of range.`);
   }
   return block;
-}
-
-function hasSectionBreak(paragraph: Element): boolean {
-  const paragraphProperties = findWordChild(paragraph, 'pPr');
-  return !!paragraphProperties && !!findFirstElement(paragraphProperties, WORD_NS, 'sectPr');
-}
-
-function isMarkupCompatibility(element: Element): boolean {
-  return element.namespaceURI === MARKUP_COMPATIBILITY_NS;
-}
-
-function isMediaElement(element: Element): boolean {
-  return isMarkupCompatibility(element) || (element.namespaceURI === WORD_NS && MEDIA_ELEMENTS.includes(element.localName ?? ''));
-}
-
-function containsMedia(element: Element): boolean {
-  if (isMediaElement(element)) {
-	return true;
-  }
-  return getChildElements(element).some(containsMedia);
-}
-
-function isInsideMedia(element: Element, root: Element): boolean {
-  let current = element.parentNode;
-  while (current && current !== root) {
-	if (isElement(current) && isMediaElement(current)) {
-	  return true;
-	}
-	current = current.parentNode;
-  }
-  return false;
-}
-
-function removeTextOutsideMedia(root: Element): void {
-  TEXT_ELEMENTS.flatMap((name) => findElements(root, WORD_NS, name))
-	.filter((element) => !isInsideMedia(element, root) && !isClearingBreak(element))
-	.forEach((element) => element.parentNode?.removeChild(element));
-}
-
-/** A line break that moves the text below floating images (w:clear left, right or all). */
-function isClearingBreak(element: Element): boolean {
-  return (
-	element.namespaceURI === WORD_NS &&
-	element.localName === 'br' &&
-	CLEARING_BREAK_VALUES.includes(element.getAttributeNS(WORD_NS, 'clear') ?? '')
-  );
-}
-
-/** A run that only holds clearing breaks (and its formatting). */
-function isClearingBreakRun(element: Element): boolean {
-  if (element.namespaceURI !== WORD_NS || element.localName !== 'r') {
-	return false;
-  }
-  const content = getChildElements(element).filter((child) => !(child.namespaceURI === WORD_NS && child.localName === 'rPr'));
-  return content.length > 0 && content.every(isClearingBreak);
-}
-
-function findTemplateRunProperties(paragraph: Element): Element | null {
-  const textRun = findElements(paragraph, WORD_NS, 'r').find(
-	(run) =>
-	  !isInsideMedia(run, paragraph) &&
-	  getChildElements(run).some((child) => child.namespaceURI === WORD_NS && child.localName === 't'),
-  );
-  const template = textRun ? findWordChild(textRun, 'rPr') : findParagraphMarkProperties(paragraph);
-  if (!template) {
-	return null;
-  }
-
-  const clone = template.cloneNode(true) as Element;
-  getChildElements(clone)
-	.filter((child) => child.namespaceURI === WORD_NS && NON_RUN_PROPERTIES.includes(child.localName ?? ''))
-	.forEach((child) => clone.removeChild(child));
-  return getChildElements(clone).length > 0 ? clone : null;
-}
-
-function findParagraphMarkProperties(paragraph: Element): Element | undefined {
-  const paragraphProperties = findWordChild(paragraph, 'pPr');
-  return paragraphProperties ? findWordChild(paragraphProperties, 'rPr') : undefined;
-}
-
-function findWordChild(parent: Element, localName: string): Element | undefined {
-  return getChildElements(parent).find((child) => isWordElement(child, localName));
-}
-
-function isWordElement(element: Element, localName: string): boolean {
-  return element.namespaceURI === WORD_NS && element.localName === localName;
 }

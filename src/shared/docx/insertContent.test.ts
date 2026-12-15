@@ -70,6 +70,26 @@ describe('insertContent', () => {
 	expect(findElements(blocks[2], WORD_DRAWING_NS, 'inline')).toHaveLength(1);
   });
 
+  it('should link the image and its text with keep with next when they are separate paragraphs', async () => {
+	const data = await createTestDocx(paragraphXml('First') + TEST_SECTION_PROPERTIES);
+
+	const below = await insertContent(data, { blockIndex: 0, position: 'after', text: 'Caption', image: TEST_IMAGE });
+	const above = await insertContent(data, {
+	  blockIndex: 0,
+	  position: 'after',
+	  text: 'Caption',
+	  textPlacement: 'above',
+	  image: TEST_IMAGE,
+	});
+
+	const countKeepNext = async (result: { data: Uint8Array }) =>
+	  getBodyBlocks((await loadDocxPackage(result.data)).document).map(
+		(block) => findElements(block, WORD_NS, 'keepNext').length,
+	  );
+	expect(await countKeepNext(below)).toEqual([0, 1, 0]);
+	expect(await countKeepNext(above)).toEqual([0, 1, 0]);
+  });
+
   it('should align the image and the text when alignments are given', async () => {
 	const data = await createTestDocx(paragraphXml('First') + TEST_SECTION_PROPERTIES);
 

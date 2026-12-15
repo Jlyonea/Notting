@@ -273,7 +273,8 @@ export function createViewerScript(markerPrefix: string): string {
 	  blockIndex: Number(block.getAttribute(BLOCK_INDEX_ATTRIBUTE)),
 	  previewText: (block.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 120),
 	  isBlank: isBlank,
-	  position: position
+	  position: position,
+	  isImage: !position && !!target.closest('img')
 	});
   });
 
@@ -526,12 +527,20 @@ export function createViewerScript(markerPrefix: string): string {
 	if (draft.mode === 'edit') {
 	  block.classList.add('notting-draft-replaced');
 	}
+	// The text attached to an image is replaced together with it; the preview goes after the last of the two.
+	var linked = draft.mode === 'edit' && draft.linkedBlockIndex != null
+	  ? container.querySelector('[' + BLOCK_INDEX_ATTRIBUTE + '="' + draft.linkedBlockIndex + '"]')
+	  : null;
+	if (linked) {
+	  linked.classList.add('notting-draft-replaced');
+	}
 	if (!draft.text && !draft.imageUri) {
 	  return;
 	}
-	var element = createDraftElement(draft, block);
+	var element = createDraftElement(draft, linked || block);
+	var anchor = linked && linked.parentNode === block.parentNode && draft.linkedBlockIndex > draft.blockIndex ? linked : block;
 	var insertBefore = draft.mode === 'insert' && (draft.position === 'before' || draft.replaceBlank);
-	block.parentNode.insertBefore(element, insertBefore ? block : block.nextSibling);
+	anchor.parentNode.insertBefore(element, insertBefore ? anchor : anchor.nextSibling);
 	if (draft.mode === 'insert' && draft.replaceBlank) {
 	  block.classList.add('notting-draft-blank');
 	}

@@ -21,6 +21,8 @@ export interface BlockSelection {
   isBlank?: boolean;
   /** Set when the user tapped the empty page area before or after this block. */
   position?: InsertPosition | null;
+  /** The user tapped a picture: the panel opens on editing the image and its text. */
+  isImage?: boolean;
 }
 
 export type DraftMode = 'insert' | 'edit' | 'delete';
@@ -42,6 +44,8 @@ export interface ViewerDraft {
   textPlacement?: TextPlacement;
   /** Shows the draft in place of the selected empty line. */
   replaceBlank?: boolean;
+  /** In edit mode, a block replaced together with the selected one (the text attached to an image). */
+  linkedBlockIndex?: number | null;
 }
 
 export interface SearchResult {
@@ -234,6 +238,7 @@ export function DocumentViewer({
 		  previewText: message.previewText,
 		  isBlank: message.isBlank === true,
 		  position: message.position ?? null,
+		  isImage: message.isImage === true,
 		});
 		break;
 	  case 'searchResult':

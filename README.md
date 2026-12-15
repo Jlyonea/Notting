@@ -12,6 +12,11 @@ at the chosen point and save it back as `.docx` (opens in Word), without needing
   new image (above, below or beside the text). Formatting is only rewritten when the user changed it, so the paragraph
   style and its mixed run formatting are kept otherwise, and the images it already has stay in place. Any block can be
   deleted, except the paragraph that holds a section break.
+  A paragraph that holds only a picture is an image block (`imageBlock.ts`): its size, position (left/center/right),
+  picture (replace, rotate, remove) and attached text can be edited. The attached text is the text beside a floating
+  image, or the paragraph right below/above it linked with "keep with next" (`w:keepNext`, which Notting writes when it
+  inserts an image and a text as two paragraphs) or with the Caption/Legenda style. Images added by older Notting
+  versions have no link, so their text is edited as a separate paragraph.
 - `src/features/document-viewer`: opens the `.docx` and renders it in a WebView with
   [docx-preview](https://github.com/VolodymyrBaydalka/docxjs) (offline). A preview copy gets one bookmark per block,
   so a tap is mapped back to the block index. The WebView also shows a draft of the change at the chosen point before
@@ -23,14 +28,14 @@ at the chosen point and save it back as `.docx` (opens in Word), without needing
 - `src/features/insert-content`: block action panel (insert before/after, edit or delete, with the same writing tools
   in insert and edit; small ✕ and confirm buttons on the line that shows the selected text, while the simpler
   "Escrever aqui" view for empty lines and empty page areas keeps its large Cancelar/Inserir buttons and has
-  "Mais ações" for the full panel), formatting (bold, a text alignment
+  "Mais ações" for the full panel), formatting (small ⬆/⬇ buttons to insert before or after, bold, a text alignment
   button that cycles center/right/left, plus a 🎨 button that opens the text color and highlight options, on the same
   row as the 📎 button that offers camera or gallery), photo adjustment (native crop, rotate, width from 10% to 100% of
   the page with a slider, starting at 50%, left/center/right alignment, text above, below or beside the image, resized to at most
   1600 px; the keyboard closes once the image is attached) and undo/redo history (last 20 steps, in memory, cleared
-  when switching documents). While the keyboard is open the panel takes at most 40% of the space above it
-  (`panelLayout.ts`), hides the action and before/after selectors and the status messages, and the document keeps the
-  draft in view. Text beside the image is one paragraph with a floating image (`wp:anchor`, square
+  when switching documents). Tapping a picture of the document opens it in edit mode with the same image tools,
+  starting from its current size and position (the picture is copied to the cache for the preview). The status
+  messages hide while the keyboard is open. Text beside the image is one paragraph with a floating image (`wp:anchor`, square
   wrapping, left or right) and a final break with `w:clear="all"`, so the next blocks start below the image; editing
   that paragraph keeps the image and the break. The "tap an empty line" hint and the status messages under the
   toolbar close with ✕ or a swipe to the right (the hint stays closed; a status comes back when its text changes).

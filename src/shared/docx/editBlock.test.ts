@@ -30,6 +30,7 @@ describe('getBlockDetails', () => {
 	  text: 'A\tB\nC',
 	  style: NO_STYLE,
 	  alignment: null,
+	  image: null,
 	  editRestriction: null,
 	  deleteRestriction: null,
 	});

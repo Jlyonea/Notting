@@ -174,6 +174,41 @@ export function setParagraphAlignment(document: Document, paragraph: Element, al
 }
 
 /**
+ * True when the paragraph is set to stay on the same page as the next one (w:keepNext set directly on it).
+ * Notting uses it to link an image to the text right below or above it.
+ */
+export function hasParagraphKeepNext(paragraph: Element): boolean {
+  const paragraphProperties = findWordChild(paragraph, 'pPr');
+  const keepNext = paragraphProperties ? findWordChild(paragraphProperties, 'keepNext') : undefined;
+  return !!keepNext && !FALSE_VALUES.includes((keepNext.getAttributeNS(WORD_NS, 'val') ?? '').toLowerCase());
+}
+
+/**
+ * Sets or removes w:keepNext on a paragraph, keeping its other paragraph properties.
+ */
+export function setParagraphKeepNext(document: Document, paragraph: Element, keepNext: boolean): void {
+  let paragraphProperties = findWordChild(paragraph, 'pPr');
+  if (!paragraphProperties) {
+	if (!keepNext) {
+	  return;
+	}
+	paragraphProperties = createElement(document, 'w:pPr');
+	paragraph.insertBefore(paragraphProperties, paragraph.firstChild);
+  }
+  const replacement = keepNext ? createElement(document, 'w:keepNext') : null;
+  setOrderedChild(paragraphProperties, 'keepNext', replacement, PARAGRAPH_PROPERTY_ORDER);
+}
+
+/**
+ * Returns the paragraph style id (w:pStyle), or null when the paragraph uses the default style.
+ */
+export function readParagraphStyleId(paragraph: Element): string | null {
+  const paragraphProperties = findWordChild(paragraph, 'pPr');
+  const styleId = (paragraphProperties ? findWordChild(paragraphProperties, 'pStyle') : undefined)?.getAttributeNS(WORD_NS, 'val');
+  return styleId || null;
+}
+
+/**
  * Creates a paragraph (default paragraph style) with one line per text line, separated by line breaks.
  */
 export function createTextParagraph(

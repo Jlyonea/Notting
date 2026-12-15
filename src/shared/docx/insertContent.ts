@@ -6,7 +6,7 @@ import { isBlankParagraph } from './editBlock';
 import type { InsertImage } from './imageParagraph';
 import { addImageDrawing, createFloatingImageRun, createImageParagraph } from './imageParagraph';
 import type { ParagraphAlignment, TextStyle } from './textParagraph';
-import { createClearingBreakRun, createTextParagraph } from './textParagraph';
+import { createClearingBreakRun, createTextParagraph, setParagraphKeepNext } from './textParagraph';
 
 export type InsertPosition = 'before' | 'after';
 
@@ -41,7 +41,7 @@ export interface InsertContentResult {
 /**
  * Inserts an image and/or a text paragraph before or after the selected body block. The text goes below the image
  * unless textPlacement is "above" or "beside"; beside creates a single paragraph that ends with a break clearing the image,
- * so the next blocks start below it.
+ * so the next blocks start below it. Separate image and text paragraphs are linked with "keep with next".
  * With replaceBlank, an empty selected line is replaced by the content; a block that is not an empty line is kept.
  * Every other part of the document is kept as is.
  */
@@ -76,6 +76,10 @@ export async function insertContent(data: Uint8Array, request: InsertContentRequ
 	  newParagraphs.unshift(textParagraph);
 	} else {
 	  newParagraphs.push(textParagraph);
+	}
+	if (newParagraphs.length > 1) {
+	  // "Keep with next" on the first one links the image to its text, so they can be edited together later.
+	  setParagraphKeepNext(document, newParagraphs[0], true);
 	}
   }
   if (newParagraphs.length === 0) {
