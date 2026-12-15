@@ -192,13 +192,11 @@ describe('documentLibrary', () => {
 
   it('should replace the old thumbnail file when a new thumbnail is saved', async () => {
 	const document = await addLibraryDocument('Report.docx', new Uint8Array([1]));
-	mockFiles.set('file:///cache/first.jpg', new Uint8Array([7]));
-	mockFiles.set('file:///cache/second.jpg', new Uint8Array([8]));
 	const nowSpy = jest.spyOn(Date, 'now');
 	nowSpy.mockReturnValueOnce(5000);
-	const first = await saveDocumentThumbnail(document, 'file:///cache/first.jpg');
+	const first = await saveDocumentThumbnail(document, new Uint8Array([7]));
 	nowSpy.mockReturnValueOnce(6000);
-	const second = await saveDocumentThumbnail(first, 'file:///cache/second.jpg');
+	const second = await saveDocumentThumbnail(first, new Uint8Array([8]));
 	nowSpy.mockRestore();
 
 	expect(second.thumbnail).not.toBe(first.thumbnail);
@@ -209,9 +207,7 @@ describe('documentLibrary', () => {
   it('should delete the versions and the thumbnail too when a document is deleted', async () => {
 	const document = await addLibraryDocument('Report.docx', new Uint8Array([1]));
 	await saveLibraryDocument(document, new Uint8Array([2]));
-	mockFiles.set('file:///cache/shot.jpg', new Uint8Array([7]));
-	await saveDocumentThumbnail(document, 'file:///cache/shot.jpg');
-	mockFiles.delete('file:///cache/shot.jpg');
+	await saveDocumentThumbnail(document, new Uint8Array([7]));
 
 	await deleteLibraryDocument(document);
 

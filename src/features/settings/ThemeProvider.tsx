@@ -9,7 +9,7 @@ import type { ThemePreference } from '../../shared/ui/theme';
 import type { ThemeContextValue } from '../../shared/ui/themeContext';
 import { ThemeContext } from '../../shared/ui/themeContext';
 import { getNextThemePreference, resolveColorScheme } from './appSettings';
-import { readSettings, writeSettings } from './settingsStorage';
+import { readSettings, updateSettings } from './settingsStorage';
 
 // Keeps the splash screen until the saved theme is known, so the app does not flash the wrong colors.
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -49,7 +49,7 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
 	  cyclePreference: () => {
 		const next = getNextThemePreference(preference);
 		setPreference(next);
-		writeSettings({ themePreference: next }).catch((error: unknown) =>
+		updateSettings({ themePreference: next }).catch((error: unknown) =>
 		  console.warn('Could not save the settings.', error),
 		);
 	  },

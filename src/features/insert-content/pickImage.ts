@@ -26,6 +26,12 @@ export async function pickImage(source: ImageSource): Promise<SourceImage | null
 	if (!permission.granted) {
 	  throw new Error('Camera permission was denied.');
 	}
+  } else {
+	// Granted without a prompt on Android 13 and newer, where the system photo picker needs no permission.
+	const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+	if (!permission.granted) {
+	  throw new Error('Photo library permission was denied.');
+	}
   }
 
   const result =

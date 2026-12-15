@@ -32,7 +32,16 @@ describe('appSettings', () => {
 
   describe('parseSettings', () => {
 	it('should return the saved settings when the file was written by the app', () => {
-	  expect(parseSettings(serializeSettings({ themePreference: 'dark' }))).toEqual({ themePreference: 'dark' });
+	  const settings = { themePreference: 'dark' as const, hasSeenPermissionsIntro: true };
+
+	  expect(parseSettings(serializeSettings(settings))).toEqual(settings);
+	});
+
+	it('should keep the valid values and default the others when the file is from an older version', () => {
+	  expect(parseSettings('{"themePreference":"light"}')).toEqual({
+		themePreference: 'light',
+		hasSeenPermissionsIntro: false,
+	  });
 	});
 
 	it('should return the defaults when the file is invalid', () => {

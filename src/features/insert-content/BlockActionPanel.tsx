@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { BlockDetails, BlockRestriction } from '../../shared/docx/editBlock';
 import type { InsertContent, InsertPosition } from '../../shared/docx/insertContent';
 import type { HighlightColor, TextStyle } from '../../shared/docx/textParagraph';
 import { AppButton } from '../../shared/ui/AppButton';
+import { useErrorDialog } from '../../shared/ui/errorDialogContext';
 import { IconButton } from '../../shared/ui/IconButton';
 import { SegmentedControl } from '../../shared/ui/SegmentedControl';
 import { RADIUS, SPACING } from '../../shared/ui/theme';
@@ -60,6 +61,7 @@ export function BlockActionPanel({
 }: BlockActionPanelProps) {
   const { theme } = useTheme();
   const { colors, status } = theme;
+  const { showError } = useErrorDialog();
   const blockIndex = selection?.blockIndex ?? null;
 
   const [mode, setMode] = useState<DraftMode>('insert');
@@ -106,7 +108,7 @@ export function BlockActionPanel({
 	  .catch((error: unknown) => {
 		if (isCurrent) {
 		  setMode('insert');
-		  Alert.alert('Não foi possível ler o bloco', error instanceof Error ? error.message : String(error));
+		  showError('Não foi possível ler o trecho', error);
 		}
 	  })
 	  .finally(() => {
@@ -117,7 +119,7 @@ export function BlockActionPanel({
 	return () => {
 	  isCurrent = false;
 	};
-  }, [blockIndex, mode, details, loadBlockDetails]);
+  }, [blockIndex, mode, details, loadBlockDetails, showError]);
 
   useEffect(() => {
 	if (!sourceImage) {
@@ -137,7 +139,7 @@ export function BlockActionPanel({
 	  .catch((error: unknown) => {
 		if (requestId === imageRequestRef.current) {
 		  setSourceImage(null);
-		  Alert.alert('Não foi possível ajustar a imagem', error instanceof Error ? error.message : String(error));
+		  showError('Não foi possível ajustar a imagem', error);
 		}
 	  })
 	  .finally(() => {
@@ -145,7 +147,7 @@ export function BlockActionPanel({
 		  setIsPreparingImage(false);
 		}
 	  });
-  }, [sourceImage, rotation]);
+  }, [sourceImage, rotation, showError]);
 
   const draft = buildDraft();
   // draftKey captures every value used to build the draft, so the effect only runs when it changes.
@@ -202,7 +204,7 @@ export function BlockActionPanel({
 		setSourceImage(picked);
 	  }
 	} catch (error) {
-	  Alert.alert('Não foi possível usar a imagem', error instanceof Error ? error.message : String(error));
+	  showError('Não foi possível usar a imagem', error);
 	}
   };
 

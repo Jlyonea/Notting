@@ -10,7 +10,6 @@ import {
   View,
 } from 'react-native';
 import type { AppStateStatus } from 'react-native';
-import { releaseCapture } from 'react-native-view-shot';
 
 import {
   addLibraryDocument,
@@ -54,25 +53,26 @@ import { toPdfFileName } from './src/features/export-pdf/printHtml';
 import { BlockActionPanel } from './src/features/insert-content/BlockActionPanel';
 import type { UndoEntry } from './src/features/insert-content/undoHistory';
 import { popUndoEntry, pushUndoEntry } from './src/features/insert-content/undoHistory';
+import { PermissionsScreen } from './src/features/permissions/PermissionsScreen';
 import { EditorToolbar } from './src/features/save-share/EditorToolbar';
 import { buildEditedFileName } from './src/features/save-share/fileName';
 import { PDF_FORMAT, saveDocumentAs, shareDocument } from './src/features/save-share/saveDocument';
 import { SearchBar } from './src/features/search/SearchBar';
+import { readSettings, updateSettings } from './src/features/settings/settingsStorage';
 import { ThemeProvider } from './src/features/settings/ThemeProvider';
 import { VersionsModal } from './src/features/versions/VersionsModal';
 import { deleteBlock, getBlockDetails, replaceParagraphText } from './src/shared/docx/editBlock';
 import type { InsertContent } from './src/shared/docx/insertContent';
 import { insertContent } from './src/shared/docx/insertContent';
 import { createPreviewBase64 } from './src/shared/docx/previewMarkers';
+import { base64ToBytes } from './src/shared/encoding/base64';
+import { useErrorDialog } from './src/shared/ui/errorDialogContext';
+import { ErrorDialogProvider } from './src/shared/ui/ErrorDialogProvider';
 import { LoadingOverlay } from './src/shared/ui/LoadingOverlay';
 import { useTheme } from './src/shared/ui/themeContext';
 
 const BOTTOM_SAFE_PADDING = 24;
 const EMPTY_SEARCH_RESULT: SearchResult = { total: 0, current: 0 };
-
-function getErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 interface ActiveDocument {
   entry: LibraryDocument;
@@ -88,13 +88,16 @@ type ShowProgress = (message: string | null) => void;
 export default function App() {
   return (
 	<ThemeProvider>
-	  <NottingApp />
+	  <ErrorDialogProvider>
+		<NottingApp />
+	  </ErrorDialogProvider>
 	</ThemeProvider>
   );
 }
 
 function NottingApp() {
   const { theme } = useTheme();
+  const { showError } = useErrorDialog();
   const viewerRef = useRef<DocumentViewerHandle>(null);
   const [documents, setDocuments] = useState<LibraryDocument[]>([]);
   const [activeDocument, setActiveDocument] = useState<ActiveDocument | null>(null);
@@ -111,6 +114,8 @@ function NottingApp() {
   const [isBusy, setIsBusy] = useState(false);
   const [busyMessage, setBusyMessage] = useState<string | null>(null);
   const [hasSessionRecovery, setHasSessionRecovery] = useState(false);
+  // Null until the settings are read, so the library does not flash before the first-launch screen.
+  const [showPermissionsIntro, setShowPermissionsIntro] = useState<boolean | null>(null);
   // Id of the document whose recovery copy was written in this session (the app went to the background).
   const sessionRecoveryRef = useRef<string | null>(null);
   // Changes the user chose to discard; they stay in state until the next document opens and must not be recovered.
@@ -133,7 +138,7 @@ function NottingApp() {
 	try {
 	  return await task(setBusyMessage);
 	} catch (error) {
-	  Alert.alert(errorTitle, getErrorMessage(error));
+	  showError(errorTitle, error);
 	  return undefined;
 	} finally {
 	  setBusyMessage(null);
@@ -146,11 +151,24 @@ function NottingApp() {
   };
 
   useEffect(() => {
+	readSettings()
+	  .then((settings) => setShowPermissionsIntro(!settings.hasSeenPermissionsIntro))
+	  .catch((error: unknown) => {
+		console.warn('Could not read the settings.', error);
+		setShowPermissionsIntro(false);
+	  });
 	runTask('Não foi possível carregar os documentos', async (showProgress) => {
 	  showProgress('Carregando documentos…');
 	  await refreshDocuments();
 	});
   }, []);
+
+  const handlePermissionsDone = () => {
+	setShowPermissionsIntro(false);
+	updateSettings({ hasSeenPermissionsIntro: true }).catch((error: unknown) =>
+	  console.warn('Could not save the permissions intro flag.', error),
+	);
+  };
 
   const activeData = activeDocument?.data ?? null;
   const loadBlockDetails = useCallback(
@@ -176,12 +194,8 @@ function NottingApp() {
 	  return entry;
 	}
 	try {
-	  const uri = await viewer.captureThumbnail();
-	  try {
-		return await saveDocumentThumbnail(entry, uri);
-	  } finally {
-		releaseCapture(uri);
-	  }
+	  const base64 = await viewer.captureThumbnail();
+	  return await saveDocumentThumbnail(entry, base64ToBytes(base64));
 	} catch (error) {
 	  console.warn('Could not update the document thumbnail.', error);
 	  return entry;
@@ -699,7 +713,13 @@ function NottingApp() {
 			onSearchResult={setSearchResult}
 			onBlockSelected={setSelection}
 			onRendered={handleRendered}
-			onError={(message) => Alert.alert('Não foi possível exibir o documento', message)}
+			onError={(message) =>
+			  showError(
+				'Não foi possível exibir o documento',
+				new Error(message),
+				'O Notting não conseguiu mostrar este documento. Ele pode estar danificado ou usar um recurso do Word que ainda não é suportado.',
+			  )
+			}
 		  />
 		  <BlockActionPanel
 			selection={selection}
@@ -732,6 +752,10 @@ function NottingApp() {
 			onClose={() => setIsVersionsVisible(false)}
 		  />
 		</KeyboardAvoidingView>
+	  ) : showPermissionsIntro === null ? (
+		<View style={styles.editor} />
+	  ) : showPermissionsIntro ? (
+		<PermissionsScreen onDone={handlePermissionsDone} />
 	  ) : (
 		<LibraryScreen
 		  documents={documents}

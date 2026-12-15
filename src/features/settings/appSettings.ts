@@ -2,9 +2,11 @@ import type { ColorScheme, ThemePreference } from '../../shared/ui/theme';
 
 export interface AppSettings {
   themePreference: ThemePreference;
+  /** True once the welcome screen that asks for the permissions was shown. */
+  hasSeenPermissionsIntro: boolean;
 }
 
-export const DEFAULT_SETTINGS: AppSettings = { themePreference: 'system' };
+export const DEFAULT_SETTINGS: AppSettings = { themePreference: 'system', hasSeenPermissionsIntro: false };
 
 const THEME_PREFERENCE_ORDER: ThemePreference[] = ['system', 'light', 'dark'];
 
@@ -38,11 +40,12 @@ export function parseSettings(json: string): AppSettings {
 	if (typeof parsed !== 'object' || parsed === null) {
 	  return DEFAULT_SETTINGS;
 	}
-	const themePreference = (parsed as Record<string, unknown>).themePreference;
+	const { themePreference, hasSeenPermissionsIntro } = parsed as Record<string, unknown>;
 	return {
 	  themePreference: THEME_PREFERENCE_ORDER.includes(themePreference as ThemePreference)
 		? (themePreference as ThemePreference)
 		: DEFAULT_SETTINGS.themePreference,
+	  hasSeenPermissionsIntro: hasSeenPermissionsIntro === true,
 	};
   } catch {
 	return DEFAULT_SETTINGS;

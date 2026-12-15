@@ -124,17 +124,17 @@ export function setDocumentPinned(document: LibraryDocument, pinned: boolean): P
 }
 
 /**
- * Stores the image file (for example a temporary capture) as the document thumbnail, replacing the previous one.
+ * Stores the image as the document thumbnail, replacing the previous one.
  * A new file name is used each time so the image cache never shows the old picture.
  */
-export function saveDocumentThumbnail(document: LibraryDocument, imageUri: string): Promise<LibraryDocument> {
+export function saveDocumentThumbnail(document: LibraryDocument, image: Uint8Array): Promise<LibraryDocument> {
   return enqueue(async () => {
 	const directory = getLibraryDirectory();
 	const documents = await readIndex(directory);
 	const current = findCurrent(documents, document);
 
 	const thumbnail = createThumbnailFileName(current.id);
-	await writeFileAtomically(directory, thumbnail, await new File(imageUri).bytes());
+	await writeFileAtomically(directory, thumbnail, image);
 	if (current.thumbnail && current.thumbnail !== thumbnail) {
 	  deleteStoredFile(directory, current.thumbnail);
 	}

@@ -9,9 +9,11 @@ export interface OpenedDocument {
 }
 
 export async function pickDocument(): Promise<OpenedDocument | null> {
+  // The picked content:// URI is read directly. A copy in the cache directory is not used because Expo Go only
+  // lets each project read its own cache folder, and the picker copies into the cache folder of Expo Go itself.
   const result = await DocumentPicker.getDocumentAsync({
 	type: DOCX_MIME_TYPE,
-	copyToCacheDirectory: true,
+	copyToCacheDirectory: false,
 	multiple: false,
   });
   if (result.canceled) {

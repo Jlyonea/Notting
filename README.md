@@ -34,6 +34,17 @@ at the chosen point and save it back as `.docx` (opens in Word), without needing
   closed") next to the previous version date; it can be opened, saved over the previous version (asks first) or
   discarded. Copies written while the app is still alive are removed when the user saves or discards normally.
   Status colors: green = saved, yellow = warning/unsaved, red = delete/discard.
+- `src/features/permissions`: welcome screen on the first launch. It explains and asks for the camera and photos
+  permissions, shows each state (green allowed, red denied, yellow pending) and opens the phone settings when one was
+  denied. Word documents need no permission: each file is chosen in the Android document picker.
+- `src/shared/errors` and the error dialog (`src/shared/ui/ErrorDialog.tsx`): errors are translated into messages the
+  user understands (missing permission, damaged file, no space, ...) and shown in a styled window. Permission errors
+  have an "Open settings" button; the original error stays under "Ver detalhes técnicos".
+- `src/shared/encoding`: base64 helpers.
+
+Expo Go only lets the app read files inside its own folders. Native modules that write into the real cache (document
+picker copy, `expo-print`, `react-native-view-shot`) produce files the app cannot read, so the picked document is read
+straight from its `content://` address and the PDF and thumbnail are returned as base64.
 
 Android does not allow overwriting the original file returned by the document picker, so the edited document is saved
 as a copy named `<original> (Notting).docx`.

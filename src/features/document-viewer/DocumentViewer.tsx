@@ -46,7 +46,7 @@ export interface ExportedPages {
 export interface DocumentViewerHandle {
   searchStep: (delta: number) => void;
   exportHtml: () => Promise<ExportedPages>;
-  /** Captures the top of the first page and returns a temporary image URI. */
+  /** Captures the top of the first page and returns it as a base64 JPEG. */
   captureThumbnail: () => Promise<string>;
 }
 
@@ -183,10 +183,11 @@ export function DocumentViewer({
 		if (width <= 0 || height <= 0) {
 		  throw new Error('The document preview has no size yet.');
 		}
+		// base64 instead of a temporary file: the file would go to a cache folder the app may not read (Expo Go).
 		return await captureRef(captureViewRef, {
 		  format: 'jpg',
 		  quality: 0.7,
-		  result: 'tmpfile',
+		  result: 'base64',
 		  width: THUMBNAIL_WIDTH,
 		  height: Math.round((THUMBNAIL_WIDTH * height) / width),
 		});
