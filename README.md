@@ -19,10 +19,11 @@ at the chosen point and save it back as `.docx` (opens in Word), without needing
   script (browser zoom is off), so the thumbnail is always captured at the fitted width. Tapping an empty line or the
   empty area of a page (side margins, space after the last paragraph) selects that spot to write there directly.
 - `src/features/insert-content`: block action panel (insert before/after, edit or delete; a simpler "Escrever aqui"
-  view for empty lines and empty page areas, with "Mais ações" for the full panel), formatting (bold plus a 🎨 button
-  that opens the text color and highlight options, on the same row as the 📎 button that offers camera or gallery), photo
-  adjustment (native crop, rotate, small/medium/large size, resized to at most 1600 px) and undo/redo history
-  (last 20 steps, in memory, cleared when switching documents).
+  view for empty lines and empty page areas, with "Mais ações" for the full panel), formatting (bold, a text alignment
+  button that cycles center/right/left, plus a 🎨 button that opens the text color and highlight options, on the same
+  row as the 📎 button that offers camera or gallery), photo adjustment (native crop, rotate, width from 10% to 100% of
+  the page with a slider, left/center/right alignment, text above or below the image, resized to at most 1600 px) and
+  undo/redo history (last 20 steps, in memory, cleared when switching documents).
 - `src/features/search`: search bar inside the document (match counter, previous/next).
 - `src/features/save-share`: editor toolbar, "Save as" into a folder chosen by the user and share (Word, Drive,
   WhatsApp...).

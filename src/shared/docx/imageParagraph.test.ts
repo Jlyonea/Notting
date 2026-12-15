@@ -136,5 +136,26 @@ describe('imageParagraph', () => {
 	  expect(blip.getAttributeNS(RELATIONSHIPS_NS, 'embed')).toBe('rId7');
 	  expect(findElements(reparsed, WORD_DRAWING_NS, 'docPr')[0].getAttribute('id')).toBe('3');
 	});
+
+	it('should center the image when no alignment is given', () => {
+	  const document = parseXml(`<w:document xmlns:w="${WORD_NS}"><w:body/></w:document>`);
+
+	  const paragraph = createImageParagraph(document, { relationshipId: 'rId7', drawingId: 3, extent: { cx: 100, cy: 50 } });
+
+	  expect(findElements(paragraph, WORD_NS, 'jc')[0].getAttributeNS(WORD_NS, 'val')).toBe('center');
+	});
+
+	it('should use the given alignment when the image is aligned to the right', () => {
+	  const document = parseXml(`<w:document xmlns:w="${WORD_NS}"><w:body/></w:document>`);
+
+	  const paragraph = createImageParagraph(document, {
+		relationshipId: 'rId7',
+		drawingId: 3,
+		extent: { cx: 100, cy: 50 },
+		alignment: 'right',
+	  });
+
+	  expect(findElements(paragraph, WORD_NS, 'jc')[0].getAttributeNS(WORD_NS, 'val')).toBe('right');
+	});
   });
 });

@@ -1,8 +1,11 @@
 import {
   calculateOutputSize,
-  IMAGE_SIZE_RATIOS,
+  clampImageWidthPercent,
+  MAX_IMAGE_WIDTH_PERCENT,
+  MIN_IMAGE_WIDTH_PERCENT,
   resolveOutputExtension,
   rotateClockwise,
+  toImageWidthRatio,
 } from './imageSizing';
 
 describe('rotateClockwise', () => {
@@ -46,11 +49,24 @@ describe('resolveOutputExtension', () => {
   });
 });
 
-describe('IMAGE_SIZE_RATIOS', () => {
-  it('fits inside the page width', () => {
-	Object.values(IMAGE_SIZE_RATIOS).forEach((ratio) => {
-	  expect(ratio).toBeGreaterThan(0);
-	  expect(ratio).toBeLessThanOrEqual(1);
-	});
+describe('clampImageWidthPercent', () => {
+  it('rounds to a whole percent inside the limits', () => {
+	expect(clampImageWidthPercent(42.4)).toBe(42);
+	expect(clampImageWidthPercent(42.6)).toBe(43);
+	expect(clampImageWidthPercent(2)).toBe(MIN_IMAGE_WIDTH_PERCENT);
+	expect(clampImageWidthPercent(150)).toBe(MAX_IMAGE_WIDTH_PERCENT);
+  });
+
+  it('falls back to the full width when the value is not a number', () => {
+	expect(clampImageWidthPercent(Number.NaN)).toBe(100);
+  });
+});
+
+describe('toImageWidthRatio', () => {
+  it('converts the percent to a fraction that fits inside the page width', () => {
+	expect(toImageWidthRatio(35)).toBeCloseTo(0.35);
+	expect(toImageWidthRatio(100)).toBe(1);
+	expect(toImageWidthRatio(0)).toBeCloseTo(0.1);
+	expect(toImageWidthRatio(500)).toBe(1);
   });
 });

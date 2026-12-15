@@ -1,5 +1,6 @@
 import { WORD_NS, XML_NS } from './namespaces';
-import { createRunProperties, createTextParagraph } from './textParagraph';
+import type { ParagraphAlignment } from './textParagraph';
+import { createParagraphProperties, createRunProperties, createTextParagraph } from './textParagraph';
 import { findElements, getChildElements, parseXml } from './xml';
 
 function createDocument() {
@@ -55,5 +56,25 @@ describe('createTextParagraph', () => {
 
   it('should throw when the color is not a hex color', () => {
 	expect(() => createRunProperties(createDocument(), { color: 'red' })).toThrow('Invalid text color');
+  });
+
+  it('should not add paragraph properties when no alignment is given', () => {
+	const paragraph = createTextParagraph(createDocument(), 'plain');
+
+	expect(findElements(paragraph, WORD_NS, 'pPr')).toHaveLength(0);
+  });
+
+  it('should add the alignment as the first child when an alignment is given', () => {
+	const paragraph = createTextParagraph(createDocument(), 'centered', undefined, 'center');
+
+	const children = getChildElements(paragraph);
+	expect(children.map((child) => child.localName)).toEqual(['pPr', 'r']);
+	expect(findElements(paragraph, WORD_NS, 'jc')[0].getAttributeNS(WORD_NS, 'val')).toBe('center');
+  });
+
+  it('should throw when the alignment is not supported', () => {
+	expect(() => createParagraphProperties(createDocument(), 'both' as ParagraphAlignment)).toThrow(
+	  'Invalid paragraph alignment',
+	);
   });
 });

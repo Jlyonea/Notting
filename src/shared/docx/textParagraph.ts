@@ -7,6 +7,11 @@ const HEX_COLOR = /^[0-9A-F]{6}$/;
 
 export type HighlightColor = 'yellow' | 'green' | 'cyan' | 'magenta';
 
+/** Horizontal position of a paragraph on the page (w:jc). */
+export type ParagraphAlignment = 'left' | 'center' | 'right';
+
+const PARAGRAPH_ALIGNMENTS: ParagraphAlignment[] = ['left', 'center', 'right'];
+
 export interface TextStyle {
   bold?: boolean;
   /** Hex color without "#" (e.g. "C62828"), or null for the automatic color. */
@@ -65,8 +70,28 @@ export function createTextRun(document: Document, text: string, runProperties: E
 }
 
 /**
+ * Creates the paragraph properties with the alignment, or null when no alignment is given (the style decides).
+ */
+export function createParagraphProperties(document: Document, alignment: ParagraphAlignment | undefined): Element | null {
+  if (alignment === undefined) {
+	return null;
+  }
+  if (!PARAGRAPH_ALIGNMENTS.includes(alignment)) {
+	throw new Error(`Invalid paragraph alignment: ${String(alignment)}.`);
+  }
+  return createElement(document, 'w:pPr', {}, [createElement(document, 'w:jc', { 'w:val': alignment })]);
+}
+
+/**
  * Creates a paragraph (default paragraph style) with one line per text line, separated by line breaks.
  */
-export function createTextParagraph(document: Document, text: string, style?: TextStyle): Element {
-  return createElement(document, 'w:p', {}, [createTextRun(document, text, createRunProperties(document, style))]);
+export function createTextParagraph(
+  document: Document,
+  text: string,
+  style?: TextStyle,
+  alignment?: ParagraphAlignment,
+): Element {
+  const paragraphProperties = createParagraphProperties(document, alignment);
+  const run = createTextRun(document, text, createRunProperties(document, style));
+  return createElement(document, 'w:p', {}, paragraphProperties ? [paragraphProperties, run] : [run]);
 }

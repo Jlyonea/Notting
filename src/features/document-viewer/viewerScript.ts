@@ -423,15 +423,18 @@ export function createViewerScript(markerPrefix: string): string {
 	label.className = 'notting-draft-label';
 	label.textContent = draft.mode === 'edit' ? 'Prévia do novo texto' : 'Prévia';
 	element.appendChild(label);
+	var image = null;
 	if (draft.imageUri) {
-	  var image = document.createElement('img');
+	  image = document.createElement('img');
 	  image.className = 'notting-draft-image';
 	  image.src = draft.imageUri;
 	  image.style.width = Math.round((draft.imageWidthRatio || 1) * 100) + '%';
-	  element.appendChild(image);
+	  var imageMargins = { left: '0 auto 0 0', right: '0 0 0 auto' };
+	  image.style.margin = imageMargins[draft.imageAlignment] || '0 auto';
 	}
+	var paragraph = null;
 	if (draft.text) {
-	  var paragraph = document.createElement('p');
+	  paragraph = document.createElement('p');
 	  if (draft.mode === 'edit' && block.tagName === 'P') {
 		// Keeps the paragraph look (alignment, font) but not the preview marks: the original is shown struck through.
 		paragraph.className = block.className;
@@ -441,6 +444,9 @@ export function createViewerScript(markerPrefix: string): string {
 		paragraph.setAttribute('style', block.getAttribute('style') || '');
 	  }
 	  paragraph.classList.add('notting-draft-text');
+	  if (draft.textAlignment) {
+		paragraph.style.textAlign = draft.textAlignment;
+	  }
 	  var span = document.createElement('span');
 	  span.textContent = draft.text;
 	  var style = draft.style || {};
@@ -454,8 +460,13 @@ export function createViewerScript(markerPrefix: string): string {
 		span.style.backgroundColor = HIGHLIGHT_COLORS[style.highlight];
 	  }
 	  paragraph.appendChild(span);
-	  element.appendChild(paragraph);
 	}
+	var parts = draft.textPlacement === 'above' ? [paragraph, image] : [image, paragraph];
+	parts.forEach(function (part) {
+	  if (part) {
+		element.appendChild(part);
+	  }
+	});
 	return element;
   }
 

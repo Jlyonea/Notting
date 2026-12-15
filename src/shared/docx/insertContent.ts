@@ -11,15 +11,22 @@ import {
   getMaxImageWidthEmu,
   getNextDrawingId,
 } from './imageParagraph';
-import type { TextStyle } from './textParagraph';
+import type { ParagraphAlignment, TextStyle } from './textParagraph';
 import { createTextParagraph } from './textParagraph';
 
 export type InsertPosition = 'before' | 'after';
+
+/** Where the text goes when an image is inserted with it. */
+export type TextPlacement = 'below' | 'above';
 
 export interface InsertContent {
   position: InsertPosition;
   text?: string;
   textStyle?: TextStyle;
+  /** Alignment of the text paragraph. The paragraph style decides when omitted. */
+  textAlignment?: ParagraphAlignment;
+  /** Text below the image (default) or above it. */
+  textPlacement?: TextPlacement;
   image?: InsertImage | null;
   /** Writes on the selected empty line: the content takes its place instead of pushing it down. */
   replaceBlank?: boolean;
@@ -35,7 +42,8 @@ export interface InsertContentResult {
 }
 
 /**
- * Inserts an image and/or a text paragraph (in this order) before or after the selected body block.
+ * Inserts an image and/or a text paragraph before or after the selected body block. The text goes below the image
+ * unless textPlacement is "above".
  * With replaceBlank, an empty selected line is replaced by the content; a block that is not an empty line is kept.
  * Every other part of the document is kept as is.
  */
@@ -59,10 +67,17 @@ export async function insertContent(data: Uint8Array, request: InsertContentRequ
 	  getMaxImageWidthEmu(document),
 	  request.image.widthRatio,
 	);
-	newParagraphs.push(createImageParagraph(document, { relationshipId, drawingId, extent }));
+	newParagraphs.push(
+	  createImageParagraph(document, { relationshipId, drawingId, extent, alignment: request.image.alignment }),
+	);
   }
   if (request.text?.trim()) {
-	newParagraphs.push(createTextParagraph(document, request.text, request.textStyle));
+	const textParagraph = createTextParagraph(document, request.text, request.textStyle, request.textAlignment);
+	if (request.textPlacement === 'above') {
+	  newParagraphs.unshift(textParagraph);
+	} else {
+	  newParagraphs.push(textParagraph);
+	}
   }
   if (newParagraphs.length === 0) {
 	throw new Error('Nothing to insert: provide a text or an image.');

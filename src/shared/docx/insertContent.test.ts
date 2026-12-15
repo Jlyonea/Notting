@@ -52,6 +52,41 @@ describe('insertContent', () => {
 	expect(blocks[2].textContent).toBe('Caption');
   });
 
+  it('should insert the text before the image when the text placement is above', async () => {
+	const data = await createTestDocx(paragraphXml('First') + TEST_SECTION_PROPERTIES);
+
+	const result = await insertContent(data, {
+	  blockIndex: 0,
+	  position: 'after',
+	  text: 'Caption',
+	  textPlacement: 'above',
+	  image: TEST_IMAGE,
+	});
+
+	const { document } = await loadDocxPackage(result.data);
+	const blocks = getBodyBlocks(document);
+	expect(blocks).toHaveLength(3);
+	expect(blocks[1].textContent).toBe('Caption');
+	expect(findElements(blocks[2], WORD_DRAWING_NS, 'inline')).toHaveLength(1);
+  });
+
+  it('should align the image and the text when alignments are given', async () => {
+	const data = await createTestDocx(paragraphXml('First') + TEST_SECTION_PROPERTIES);
+
+	const result = await insertContent(data, {
+	  blockIndex: 0,
+	  position: 'after',
+	  text: 'Caption',
+	  textAlignment: 'right',
+	  image: { ...TEST_IMAGE, alignment: 'left' },
+	});
+
+	const { document } = await loadDocxPackage(result.data);
+	const blocks = getBodyBlocks(document);
+	expect(findElements(blocks[1], WORD_NS, 'jc')[0].getAttributeNS(WORD_NS, 'val')).toBe('left');
+	expect(findElements(blocks[2], WORD_NS, 'jc')[0].getAttributeNS(WORD_NS, 'val')).toBe('right');
+  });
+
   it('should replace the blank line with the text when replaceBlank is set on an empty paragraph', async () => {
     const data = await createTestDocx(paragraphXml('First') + '<w:p/>' + paragraphXml('Second') + TEST_SECTION_PROPERTIES);
 

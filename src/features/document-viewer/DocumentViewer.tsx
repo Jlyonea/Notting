@@ -6,8 +6,8 @@ import { captureRef } from 'react-native-view-shot';
 import { WebView } from 'react-native-webview';
 import type { WebViewMessageEvent } from 'react-native-webview';
 
-import type { InsertPosition } from '../../shared/docx/insertContent';
-import type { TextStyle } from '../../shared/docx/textParagraph';
+import type { InsertPosition, TextPlacement } from '../../shared/docx/insertContent';
+import type { ParagraphAlignment, TextStyle } from '../../shared/docx/textParagraph';
 import { RADIUS, SPACING } from '../../shared/ui/theme';
 import { useTheme } from '../../shared/ui/themeContext';
 import { buildViewerHtml } from './viewerHtml';
@@ -36,6 +36,10 @@ export interface ViewerDraft {
   style?: TextStyle;
   imageUri?: string | null;
   imageWidthRatio?: number;
+  imageAlignment?: ParagraphAlignment;
+  /** Alignment of the text. The look of the document decides when omitted. */
+  textAlignment?: ParagraphAlignment | null;
+  textPlacement?: TextPlacement;
   /** Shows the draft in place of the selected empty line. */
   replaceBlank?: boolean;
 }

@@ -11,6 +11,8 @@ import {
   WORD_DRAWING_NS,
   WORD_NS,
 } from './namespaces';
+import type { ParagraphAlignment } from './textParagraph';
+import { createParagraphProperties } from './textParagraph';
 import { createElement, findElements, findFirstElement, getChildElements, parseXml } from './xml';
 
 export type ImageExtension = 'png' | 'jpeg' | 'gif' | 'bmp';
@@ -22,6 +24,8 @@ export interface InsertImage {
   heightPx: number;
   /** Fraction (0-1] of the page content width the image should take. When omitted, the original size is kept (shrunk to fit). */
   widthRatio?: number;
+  /** Position of the image on the line. Centered when omitted. */
+  alignment?: ParagraphAlignment;
 }
 
 export interface ImageExtent {
@@ -33,6 +37,7 @@ export interface ImageParagraphOptions {
   relationshipId: string;
   drawingId: number;
   extent: ImageExtent;
+  alignment?: ParagraphAlignment;
 }
 
 const EMUS_PER_PIXEL = 9525;
@@ -158,7 +163,7 @@ export async function getNextDrawingId(docxPackage: DocxPackage): Promise<number
 }
 
 export function createImageParagraph(document: Document, options: ImageParagraphOptions): Element {
-  const { relationshipId, drawingId, extent } = options;
+  const { relationshipId, drawingId, extent, alignment = 'center' } = options;
   const extentAttributes = { cx: String(extent.cx), cy: String(extent.cy) };
   const pictureName = `Picture ${drawingId}`;
 
@@ -190,10 +195,9 @@ export function createImageParagraph(document: Document, options: ImageParagraph
 	createElement(document, 'a:graphic', {}, [createElement(document, 'a:graphicData', { uri: PICTURE_NS }, [picture])]),
   ]);
 
-  return createElement(document, 'w:p', {}, [
-	createElement(document, 'w:pPr', {}, [createElement(document, 'w:jc', { 'w:val': 'center' })]),
-	createElement(document, 'w:r', {}, [createElement(document, 'w:drawing', {}, [inline])]),
-  ]);
+  const paragraphProperties = createParagraphProperties(document, alignment);
+  const run = createElement(document, 'w:r', {}, [createElement(document, 'w:drawing', {}, [inline])]);
+  return createElement(document, 'w:p', {}, paragraphProperties ? [paragraphProperties, run] : [run]);
 }
 
 function createUniqueMediaFileName(zip: JSZip, directory: string, extension: ImageExtension): string {

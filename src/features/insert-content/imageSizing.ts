@@ -2,14 +2,25 @@ import type { ImageExtension } from '../../shared/docx/imageParagraph';
 
 export type ImageRotation = 0 | 90 | 180 | 270;
 
-/** Image size options shown to the user, as a fraction of the page content width. */
-export type ImageSizeOption = 'small' | 'medium' | 'large';
+/** Limits of the image width chosen with the slider, in percent of the page content width. */
+export const MIN_IMAGE_WIDTH_PERCENT = 10;
+export const MAX_IMAGE_WIDTH_PERCENT = 100;
+export const DEFAULT_IMAGE_WIDTH_PERCENT = 100;
 
-export const IMAGE_SIZE_RATIOS: Record<ImageSizeOption, number> = {
-  small: 0.4,
-  medium: 0.7,
-  large: 1,
-};
+/**
+ * Rounds the percent to a whole number inside the slider limits. Invalid values fall back to the default.
+ */
+export function clampImageWidthPercent(percent: number): number {
+  if (!Number.isFinite(percent)) {
+	return DEFAULT_IMAGE_WIDTH_PERCENT;
+  }
+  return Math.min(MAX_IMAGE_WIDTH_PERCENT, Math.max(MIN_IMAGE_WIDTH_PERCENT, Math.round(percent)));
+}
+
+/** Fraction (0-1] of the page content width used when the image is inserted. */
+export function toImageWidthRatio(percent: number): number {
+  return clampImageWidthPercent(percent) / 100;
+}
 
 export const MAX_IMAGE_SIDE_PX = 1600;
 

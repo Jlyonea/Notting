@@ -2,20 +2,27 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { BlockDetails, BlockRestriction } from '../../shared/docx/editBlock';
-import type { InsertContent, InsertPosition } from '../../shared/docx/insertContent';
-import type { HighlightColor, TextStyle } from '../../shared/docx/textParagraph';
+import type { InsertContent, InsertPosition, TextPlacement } from '../../shared/docx/insertContent';
+import type { HighlightColor, ParagraphAlignment, TextStyle } from '../../shared/docx/textParagraph';
 import { ActionMenu } from '../../shared/ui/ActionMenu';
 import { AppButton } from '../../shared/ui/AppButton';
 import { useErrorDialog } from '../../shared/ui/errorDialogContext';
 import { IconButton } from '../../shared/ui/IconButton';
 import { SegmentedControl } from '../../shared/ui/SegmentedControl';
+import { Slider } from '../../shared/ui/Slider';
 import { RADIUS, SPACING } from '../../shared/ui/theme';
 import { useTheme } from '../../shared/ui/themeContext';
 import type { BlockSelection, DraftMode, ViewerDraft } from '../document-viewer/DocumentViewer';
 import type { PreparedImage } from './adjustImage';
 import { prepareImage } from './adjustImage';
-import type { ImageRotation, ImageSizeOption } from './imageSizing';
-import { IMAGE_SIZE_RATIOS, rotateClockwise } from './imageSizing';
+import type { ImageRotation } from './imageSizing';
+import {
+  DEFAULT_IMAGE_WIDTH_PERCENT,
+  MAX_IMAGE_WIDTH_PERCENT,
+  MIN_IMAGE_WIDTH_PERCENT,
+  rotateClockwise,
+  toImageWidthRatio,
+} from './imageSizing';
 import type { ImageSource, SourceImage } from './pickImage';
 import { pickImage } from './pickImage';
 
@@ -50,6 +57,38 @@ const RESTRICTION_MESSAGES: Record<BlockRestriction, string> = {
 
 const EMPTY_STYLE: TextStyle = { bold: false, color: null, highlight: null };
 
+// The first tap leaves the document default (usually left) and centers the text.
+const NEXT_TEXT_ALIGNMENT: Record<ParagraphAlignment, ParagraphAlignment> = {
+  left: 'center',
+  center: 'right',
+  right: 'left',
+};
+
+const TEXT_ALIGNMENT_LABELS: Record<ParagraphAlignment, string> = {
+  left: 'à esquerda',
+  center: 'centralizado',
+  right: 'à direita',
+};
+
+const IMAGE_ALIGNMENT_OPTIONS: { value: ParagraphAlignment; label: string }[] = [
+  { value: 'left', label: '← Esq.' },
+  { value: 'center', label: 'Centro' },
+  { value: 'right', label: 'Dir. →' },
+];
+
+const TEXT_PLACEMENT_OPTIONS: { value: TextPlacement; label: string }[] = [
+  { value: 'below', label: '⬇ Texto abaixo' },
+  { value: 'above', label: '⬆ Texto acima' },
+];
+
+const ALIGNMENT_ICON_BARS = [18, 11, 18, 11];
+
+const ALIGNMENT_ICON_JUSTIFY: Record<ParagraphAlignment, 'flex-start' | 'center' | 'flex-end'> = {
+  left: 'flex-start',
+  center: 'center',
+  right: 'flex-end',
+};
+
 export function BlockActionPanel({
   selection,
   isBusy,
@@ -73,12 +112,16 @@ export function BlockActionPanel({
   const [position, setPosition] = useState<InsertPosition>('after');
   const [text, setText] = useState('');
   const [textStyle, setTextStyle] = useState<TextStyle>(EMPTY_STYLE);
+  // null keeps the alignment of the document style.
+  const [textAlignment, setTextAlignment] = useState<ParagraphAlignment | null>(null);
+  const [textPlacement, setTextPlacement] = useState<TextPlacement>('below');
   const [isStyleOpen, setIsStyleOpen] = useState(false);
   const [isAttachMenuOpen, setIsAttachMenuOpen] = useState(false);
   const [showAllActions, setShowAllActions] = useState(false);
   const [sourceImage, setSourceImage] = useState<SourceImage | null>(null);
   const [rotation, setRotation] = useState<ImageRotation>(0);
-  const [imageSize, setImageSize] = useState<ImageSizeOption>('large');
+  const [imageWidthPercent, setImageWidthPercent] = useState(DEFAULT_IMAGE_WIDTH_PERCENT);
+  const [imageAlignment, setImageAlignment] = useState<ParagraphAlignment>('center');
   const [preparedImage, setPreparedImage] = useState<PreparedImage | null>(null);
   const [isPreparingImage, setIsPreparingImage] = useState(false);
   const [details, setDetails] = useState<BlockDetails | null>(null);
@@ -98,12 +141,15 @@ export function BlockActionPanel({
 	setPosition(selection?.position ?? 'after');
 	setText('');
 	setTextStyle(EMPTY_STYLE);
+	setTextAlignment(null);
+	setTextPlacement('below');
 	setIsStyleOpen(false);
 	setIsAttachMenuOpen(false);
 	setShowAllActions(false);
 	setSourceImage(null);
 	setRotation(0);
-	setImageSize('large');
+	setImageWidthPercent(DEFAULT_IMAGE_WIDTH_PERCENT);
+	setImageAlignment('center');
 	setPreparedImage(null);
 	setDetails(null);
 	setEditText('');
@@ -200,7 +246,10 @@ export function BlockActionPanel({
 		text: text.trim() ? text : '',
 		style: textStyle,
 		imageUri: preparedImage?.draftUri ?? null,
-		imageWidthRatio: IMAGE_SIZE_RATIOS[imageSize],
+		imageWidthRatio: toImageWidthRatio(imageWidthPercent),
+		imageAlignment,
+		textAlignment,
+		textPlacement,
 		replaceBlank,
 	  };
 	}
@@ -241,6 +290,8 @@ export function BlockActionPanel({
 	  position,
 	  text,
 	  textStyle,
+	  textAlignment: textAlignment ?? undefined,
+	  textPlacement,
 	  replaceBlank,
 	  image: preparedImage
 		? {
@@ -248,7 +299,8 @@ export function BlockActionPanel({
 			extension: preparedImage.extension,
 			widthPx: preparedImage.widthPx,
 			heightPx: preparedImage.heightPx,
-			widthRatio: IMAGE_SIZE_RATIOS[imageSize],
+			widthRatio: toImageWidthRatio(imageWidthPercent),
+			alignment: imageAlignment,
 		  }
 		: null,
 	});
@@ -315,6 +367,34 @@ export function BlockActionPanel({
 	</View>
   );
 
+  const renderTextAlignmentButton = () => {
+	const shown = textAlignment ?? 'left';
+	const current = textAlignment ? TEXT_ALIGNMENT_LABELS[textAlignment] : 'padrão do documento';
+	return (
+	  <Pressable
+		accessibilityRole="button"
+		accessibilityLabel={`Alinhamento do texto: ${current}. Toque para mudar.`}
+		accessibilityState={{ selected: textAlignment !== null, disabled: isBusy }}
+		disabled={isBusy}
+		onPress={() => setTextAlignment((value) => NEXT_TEXT_ALIGNMENT[value ?? 'left'])}
+		hitSlop={4}
+		style={({ pressed }) => [
+		  styles.alignButton,
+		  {
+			alignItems: ALIGNMENT_ICON_JUSTIFY[shown],
+			backgroundColor: textAlignment ? colors.selection : colors.surfaceAlt,
+			borderColor: textAlignment ? colors.primary : colors.border,
+		  },
+		  pressed && styles.pressed,
+		]}
+	  >
+		{ALIGNMENT_ICON_BARS.map((barWidth, index) => (
+		  <View key={index} style={[styles.alignBar, { width: barWidth, backgroundColor: colors.text }]} />
+		))}
+	  </Pressable>
+	);
+  };
+
   const renderInsert = () => (
 	<>
 	  {!isQuickWrite && (
@@ -347,6 +427,7 @@ export function BlockActionPanel({
 		  active={textStyle.bold === true}
 		  onPress={() => setTextStyle((current) => ({ ...current, bold: !current.bold }))}
 		/>
+		{renderTextAlignmentButton()}
 		<Pressable
 		  accessibilityRole="button"
 		  accessibilityLabel="Mais estilos: cor do texto e marca-texto"
@@ -389,35 +470,54 @@ export function BlockActionPanel({
 
 	  {sourceImage ? (
 		<View style={[styles.imageCard, { borderColor: colors.border, backgroundColor: colors.surfaceAlt }]}>
-		  <View style={[styles.thumbnail, { backgroundColor: colors.surface }]}>
-			{preparedImage && !isPreparingImage ? (
-			  <Image source={{ uri: preparedImage.previewUri }} style={styles.thumbnailImage} resizeMode="contain" />
-			) : (
-			  <ActivityIndicator color={colors.primary} />
-			)}
-		  </View>
-		  <View style={styles.imageActions}>
-			<SegmentedControl
-			  options={[
-				{ value: 'small', label: 'P' },
-				{ value: 'medium', label: 'M' },
-				{ value: 'large', label: 'G' },
-			  ]}
-			  value={imageSize}
-			  disabled={isBusy}
-			  onChange={setImageSize}
-			/>
-			<View style={styles.row}>
-			  <Text style={[styles.imageSizeLabel, { color: colors.textMuted }]}>Tamanho na página</Text>
-			  <IconButton
-				icon="↻"
-				accessibilityLabel="Girar 90 graus"
-				disabled={isBusy || isPreparingImage}
-				onPress={() => setRotation(rotateClockwise)}
+		  <View style={styles.imageMain}>
+			<View style={[styles.thumbnail, { backgroundColor: colors.surface }]}>
+			  {preparedImage && !isPreparingImage ? (
+				<Image source={{ uri: preparedImage.previewUri }} style={styles.thumbnailImage} resizeMode="contain" />
+			  ) : (
+				<ActivityIndicator color={colors.primary} />
+			  )}
+			</View>
+			<View style={styles.imageActions}>
+			  <View style={styles.row}>
+				<Text style={[styles.imageSizeLabel, { color: colors.textMuted }]} numberOfLines={1}>
+				  Tamanho{' '}
+				  <Text style={[styles.imageSizeValue, { color: colors.text }]}>{imageWidthPercent}%</Text>
+				</Text>
+				<IconButton
+				  icon="↻"
+				  accessibilityLabel="Girar 90 graus"
+				  disabled={isBusy || isPreparingImage}
+				  onPress={() => setRotation(rotateClockwise)}
+				/>
+				<IconButton icon="🗑" accessibilityLabel="Remover imagem" disabled={isBusy} onPress={() => setSourceImage(null)} />
+			  </View>
+			  <Slider
+				value={imageWidthPercent}
+				min={MIN_IMAGE_WIDTH_PERCENT}
+				max={MAX_IMAGE_WIDTH_PERCENT}
+				accessibilityStep={5}
+				disabled={isBusy}
+				accessibilityLabel="Tamanho da imagem na página"
+				accessibilityValueText={`${imageWidthPercent}% da largura da página`}
+				onChange={setImageWidthPercent}
 			  />
-			  <IconButton icon="🗑" accessibilityLabel="Remover imagem" disabled={isBusy} onPress={() => setSourceImage(null)} />
+			  <SegmentedControl
+				options={IMAGE_ALIGNMENT_OPTIONS}
+				value={imageAlignment}
+				disabled={isBusy}
+				onChange={setImageAlignment}
+			  />
 			</View>
 		  </View>
+		  {text.trim() ? (
+			<SegmentedControl
+			  options={TEXT_PLACEMENT_OPTIONS}
+			  value={textPlacement}
+			  disabled={isBusy}
+			  onChange={setTextPlacement}
+			/>
+		  ) : null}
 		</View>
 	  ) : null}
 
@@ -667,12 +767,15 @@ const styles = StyleSheet.create({
 	fontWeight: '800',
   },
   imageCard: {
-	flexDirection: 'row',
-	alignItems: 'center',
 	gap: SPACING.sm,
 	padding: SPACING.sm,
 	borderWidth: 1,
 	borderRadius: RADIUS.md,
+  },
+  imageMain: {
+	flexDirection: 'row',
+	alignItems: 'center',
+	gap: SPACING.sm,
   },
   thumbnail: {
 	width: 84,
@@ -694,6 +797,23 @@ const styles = StyleSheet.create({
 	flex: 1,
 	fontSize: 12,
 	fontWeight: '700',
+  },
+  imageSizeValue: {
+	fontSize: 15,
+	fontWeight: '800',
+  },
+  alignButton: {
+	width: 40,
+	height: 40,
+	gap: 3,
+	justifyContent: 'center',
+	paddingHorizontal: 10,
+	borderRadius: RADIUS.md,
+	borderWidth: 1,
+  },
+  alignBar: {
+	height: 2,
+	borderRadius: 1,
   },
   attachButton: {
 	flex: 1,
