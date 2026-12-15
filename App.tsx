@@ -60,7 +60,8 @@ import { SearchBar } from './src/features/search/SearchBar';
 import { readSettings, updateSettings } from './src/features/settings/settingsStorage';
 import { ThemeProvider } from './src/features/settings/ThemeProvider';
 import { VersionsModal } from './src/features/versions/VersionsModal';
-import { deleteBlock, getBlockDetails, replaceParagraphText } from './src/shared/docx/editBlock';
+import type { ParagraphEdit } from './src/shared/docx/editBlock';
+import { deleteBlock, editParagraph, getBlockDetails } from './src/shared/docx/editBlock';
 import type { InsertContent } from './src/shared/docx/insertContent';
 import { insertContent } from './src/shared/docx/insertContent';
 import { createPreviewBase64 } from './src/shared/docx/previewMarkers';
@@ -71,6 +72,7 @@ import { useErrorDialog } from './src/shared/ui/errorDialogContext';
 import { ErrorDialogProvider } from './src/shared/ui/ErrorDialogProvider';
 import { LoadingOverlay } from './src/shared/ui/LoadingOverlay';
 import { useTheme } from './src/shared/ui/themeContext';
+import { useKeyboardHeight } from './src/shared/ui/useKeyboardHeight';
 
 const BOTTOM_SAFE_PADDING = 24;
 const EMPTY_SEARCH_RESULT: SearchResult = { total: 0, current: 0 };
@@ -100,6 +102,7 @@ export default function App() {
 function NottingApp() {
   const { theme } = useTheme();
   const { showError } = useErrorDialog();
+  const isKeyboardOpen = useKeyboardHeight() > 0;
   const viewerRef = useRef<DocumentViewerHandle>(null);
   const [documents, setDocuments] = useState<LibraryDocument[]>([]);
   const [activeDocument, setActiveDocument] = useState<ActiveDocument | null>(null);
@@ -455,7 +458,7 @@ function NottingApp() {
 	});
   };
 
-  const handleEditBlock = (text: string) => {
+  const handleEditBlock = (edit: ParagraphEdit) => {
 	if (!activeDocument || !selection) {
 	  return;
 	}
@@ -463,7 +466,7 @@ function NottingApp() {
 	const { blockIndex } = selection;
 	runTask('Não foi possível editar o parágrafo', async (showProgress) => {
 	  showProgress('Aplicando edição…');
-	  const result = await replaceParagraphText(data, blockIndex, text);
+	  const result = await editParagraph(data, blockIndex, edit);
 	  await applyEdit(data, result.data, result.focusIndex, blockIndex);
 	});
   };
@@ -720,7 +723,8 @@ function NottingApp() {
 			  onClose={closeSearch}
 			/>
 		  )}
-		  <DocumentStatusBanner messages={statusMessages} />
+		  {/* While typing, every line of the screen goes to the document and the text being written. */}
+		  {!isKeyboardOpen && <DocumentStatusBanner messages={statusMessages} />}
 		  <DocumentViewer
 			ref={viewerRef}
 			previewBase64={previewBase64}

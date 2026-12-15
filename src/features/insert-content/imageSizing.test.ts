@@ -1,6 +1,7 @@
 import {
   calculateOutputSize,
   clampImageWidthPercent,
+  DEFAULT_IMAGE_WIDTH_PERCENT,
   fitWidthForTextBeside,
   MAX_IMAGE_WIDTH_PERCENT,
   MIN_IMAGE_WIDTH_PERCENT,
@@ -58,8 +59,9 @@ describe('clampImageWidthPercent', () => {
 	expect(clampImageWidthPercent(150)).toBe(MAX_IMAGE_WIDTH_PERCENT);
   });
 
-  it('falls back to the full width when the value is not a number', () => {
-	expect(clampImageWidthPercent(Number.NaN)).toBe(100);
+  it('falls back to the default width when the value is not a number', () => {
+	expect(clampImageWidthPercent(Number.NaN)).toBe(DEFAULT_IMAGE_WIDTH_PERCENT);
+	expect(DEFAULT_IMAGE_WIDTH_PERCENT).toBe(50);
   });
 });
 

@@ -2,8 +2,19 @@ import type { Document, Element, Node } from '@xmldom/xmldom';
 
 import { getBodyBlocks } from './bodyBlocks';
 import { loadDocxPackage, saveDocxPackage } from './docxPackage';
+import type { InsertImage } from './imageParagraph';
+import { addImageDrawing, createFloatingImageRun, createImageParagraph } from './imageParagraph';
+import type { TextPlacement } from './insertContent';
 import { MARKUP_COMPATIBILITY_NS, WORD_NS } from './namespaces';
-import { createTextRun } from './textParagraph';
+import type { ParagraphAlignment, TextStyle } from './textParagraph';
+import {
+  applyTextStyle,
+  createClearingBreakRun,
+  createTextRun,
+  readParagraphAlignment,
+  readTextStyle,
+  setParagraphAlignment,
+} from './textParagraph';
 import { createElement, findElements, findFirstElement, getChildElements, isElement } from './xml';
 
 export type BlockKind = 'paragraph' | 'table' | 'contentControl';
@@ -14,8 +25,25 @@ export type BlockRestriction = 'table' | 'contentControl' | 'sectionBreak';
 export interface BlockDetails {
   kind: BlockKind;
   text: string;
+  /** Bold, color and highlight set on the first text run (or on the paragraph mark when there is no text). */
+  style: Required<TextStyle>;
+  /** Alignment set on the paragraph, or null when the paragraph style decides. */
+  alignment: ParagraphAlignment | null;
   editRestriction: BlockRestriction | null;
   deleteRestriction: BlockRestriction | null;
+}
+
+/** The new content of an edited paragraph. */
+export interface ParagraphEdit {
+  text: string;
+  /** New bold, color and highlight of the text. The current formatting is kept when omitted. */
+  textStyle?: TextStyle;
+  /** New alignment of the paragraph. The current alignment is kept when omitted. */
+  textAlignment?: ParagraphAlignment;
+  /** Image added to the paragraph; the images it already has are kept. */
+  image?: InsertImage | null;
+  /** Text below the new image (default), above it or beside it. */
+  textPlacement?: TextPlacement;
 }
 
 export interface EditBlockResult {
@@ -38,6 +66,10 @@ const SKIPPED_TEXT_CONTAINERS = ['pPr', 'rPr', 'drawing', 'pict', 'object', 'txb
 const TEXT_ELEMENTS = ['t', 'tab', 'br', 'cr'];
 const CLEARING_BREAK_VALUES = ['left', 'right', 'all'];
 const NON_RUN_PROPERTIES = ['ins', 'del', 'moveFrom', 'moveTo', 'rPrChange'];
+const NO_FORMATTING: Pick<BlockDetails, 'style' | 'alignment'> = {
+  style: { bold: false, color: null, highlight: null },
+  alignment: null,
+};
 
 export async function getBlockDetails(data: Uint8Array, blockIndex: number): Promise<BlockDetails> {
   const { document } = await loadDocxPackage(data);
@@ -46,14 +78,16 @@ export async function getBlockDetails(data: Uint8Array, blockIndex: number): Pro
 
 export function describeBlock(block: Element): BlockDetails {
   if (block.localName === 'tbl') {
-	return { kind: 'table', text: '', editRestriction: 'table', deleteRestriction: null };
+	return { kind: 'table', text: '', ...NO_FORMATTING, editRestriction: 'table', deleteRestriction: null };
   }
   if (block.localName === 'sdt') {
-	return { kind: 'contentControl', text: '', editRestriction: 'contentControl', deleteRestriction: null };
+	return { kind: 'contentControl', text: '', ...NO_FORMATTING, editRestriction: 'contentControl', deleteRestriction: null };
   }
   return {
 	kind: 'paragraph',
 	text: extractParagraphText(block),
+	style: readTextStyle(findTemplateRunProperties(block)),
+	alignment: readParagraphAlignment(block),
 	editRestriction: null,
 	deleteRestriction: hasSectionBreak(block) ? 'sectionBreak' : null,
   };
@@ -97,10 +131,13 @@ export function extractParagraphText(paragraph: Element): string {
 }
 
 /**
- * Replaces the text of a paragraph, keeping its paragraph properties, bookmarks and images.
- * The new text uses the formatting of the first text run (or of the paragraph mark when there is no text).
+ * Edits a paragraph, keeping its paragraph properties, bookmarks and images.
+ * When the text or its formatting changes, the text becomes a single run with the formatting of the first text run
+ * (or of the paragraph mark when there is no text) plus the new formatting; otherwise the runs are kept as they are.
+ * A new image goes in a paragraph of its own above the paragraph (text below it) or below it (text above it).
+ * With the text beside it, the image floats at the start of the paragraph and a final break keeps the next blocks below it.
  */
-export async function replaceParagraphText(data: Uint8Array, blockIndex: number, text: string): Promise<EditBlockResult> {
+export async function editParagraph(data: Uint8Array, blockIndex: number, edit: ParagraphEdit): Promise<EditBlockResult> {
   const docxPackage = await loadDocxPackage(data);
   const { document } = docxPackage;
   const paragraph = getBlock(document, blockIndex);
@@ -108,7 +145,40 @@ export async function replaceParagraphText(data: Uint8Array, blockIndex: number,
 	throw new Error('Only paragraphs can be edited.');
   }
 
-  const runProperties = findTemplateRunProperties(paragraph);
+  if (edit.text !== extractParagraphText(paragraph) || edit.textStyle) {
+	replaceText(document, paragraph, edit.text, edit.textStyle);
+  }
+  if (edit.textAlignment) {
+	setParagraphAlignment(document, paragraph, edit.textAlignment);
+  }
+
+  const { image } = edit;
+  if (!image) {
+	return { data: await saveDocxPackage(docxPackage), focusIndex: blockIndex };
+  }
+  const drawing = await addImageDrawing(docxPackage, image);
+  if (edit.textPlacement === 'beside' && edit.text.trim()) {
+	const side = image.alignment === 'right' ? 'right' : 'left';
+	const paragraphProperties = getChildElements(paragraph).find((child) => isWordElement(child, 'pPr'));
+	const start = paragraphProperties ? paragraphProperties.nextSibling : paragraph.firstChild;
+	paragraph.insertBefore(createFloatingImageRun(document, { ...drawing, side }), start);
+	if (!getChildElements(paragraph).some(isClearingBreakRun)) {
+	  paragraph.appendChild(createClearingBreakRun(document));
+	}
+	return { data: await saveDocxPackage(docxPackage), focusIndex: blockIndex };
+  }
+  const imageParagraph = createImageParagraph(document, { ...drawing, alignment: image.alignment });
+  const isImageBelow = edit.textPlacement === 'above';
+  paragraph.parentNode?.insertBefore(imageParagraph, isImageBelow ? paragraph.nextSibling : paragraph);
+  return { data: await saveDocxPackage(docxPackage), focusIndex: blockIndex };
+}
+
+/**
+ * Replaces the text runs of a paragraph by one run, keeping media, clearing breaks and the other kept children.
+ */
+function replaceText(document: Document, paragraph: Element, text: string, style: TextStyle | undefined): void {
+  const templateProperties = findTemplateRunProperties(paragraph);
+  const runProperties = style ? applyTextStyle(document, templateProperties, style) : templateProperties;
   const removed: Element[] = [];
   for (const child of getChildElements(paragraph)) {
 	if (child.namespaceURI === WORD_NS && KEPT_PARAGRAPH_CHILDREN.includes(child.localName ?? '')) {
@@ -128,8 +198,6 @@ export async function replaceParagraphText(data: Uint8Array, blockIndex: number,
   const newRun = createTextRun(document, text, runProperties);
   paragraph.insertBefore(newRun, removed[0] ?? null);
   removed.forEach((child) => paragraph.removeChild(child));
-
-  return { data: await saveDocxPackage(docxPackage), focusIndex: blockIndex };
 }
 
 /**
@@ -259,5 +327,9 @@ function findParagraphMarkProperties(paragraph: Element): Element | undefined {
 }
 
 function findWordChild(parent: Element, localName: string): Element | undefined {
-  return getChildElements(parent).find((child) => child.namespaceURI === WORD_NS && child.localName === localName);
+  return getChildElements(parent).find((child) => isWordElement(child, localName));
+}
+
+function isWordElement(element: Element, localName: string): boolean {
+  return element.namespaceURI === WORD_NS && element.localName === localName;
 }

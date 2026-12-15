@@ -8,10 +8,19 @@ interface IconButtonProps {
   accessibilityLabel: string;
   disabled?: boolean;
   active?: boolean;
+  /** Smaller button for the header. */
+  compact?: boolean;
   onPress: () => void;
 }
 
-export function IconButton({ icon, accessibilityLabel, disabled = false, active = false, onPress }: IconButtonProps) {
+export function IconButton({
+  icon,
+  accessibilityLabel,
+  disabled = false,
+  active = false,
+  compact = false,
+  onPress,
+}: IconButtonProps) {
   const { theme } = useTheme();
   return (
 	<Pressable
@@ -23,6 +32,7 @@ export function IconButton({ icon, accessibilityLabel, disabled = false, active 
 	  hitSlop={4}
 	  style={({ pressed }) => [
 		styles.button,
+		compact && styles.compact,
 		{
 		  backgroundColor: active ? theme.colors.selection : theme.colors.surfaceAlt,
 		  borderColor: active ? theme.colors.primary : theme.colors.border,
@@ -31,7 +41,7 @@ export function IconButton({ icon, accessibilityLabel, disabled = false, active 
 		disabled && styles.disabled,
 	  ]}
 	>
-	  <Text style={[styles.icon, { color: theme.colors.text }]}>{icon}</Text>
+	  <Text style={[styles.icon, compact && styles.compactIcon, { color: theme.colors.text }]}>{icon}</Text>
 	</Pressable>
   );
 }
@@ -54,5 +64,12 @@ const styles = StyleSheet.create({
   },
   icon: {
 	fontSize: 18,
+  },
+  compact: {
+	width: 36,
+	height: 36,
+  },
+  compactIcon: {
+	fontSize: 16,
   },
 });

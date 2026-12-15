@@ -8,7 +8,9 @@ at the chosen point and save it back as `.docx` (opens in Word), without needing
 - `src/shared/docx`: Open XML logic (JSZip + xmldom). Content is inserted before/after a top-level body block
   (paragraph, table or content control); the rest of the document XML is kept untouched. Notes can be bold, colored
   and highlighted. Content written on an empty line takes the place of that line (`replaceBlank`; lines that hold a
-  page or line break are kept). A tapped paragraph can be edited (keeps its style and the first run formatting) and any block can be
+  page or line break are kept). A tapped paragraph can be fully edited: text, bold, color, highlight, alignment and a
+  new image (above, below or beside the text). Formatting is only rewritten when the user changed it, so the paragraph
+  style and its mixed run formatting are kept otherwise, and the images it already has stay in place. Any block can be
   deleted, except the paragraph that holds a section break.
 - `src/features/document-viewer`: opens the `.docx` and renders it in a WebView with
   [docx-preview](https://github.com/VolodymyrBaydalka/docxjs) (offline). A preview copy gets one bookmark per block,
@@ -18,19 +20,25 @@ at the chosen point and save it back as `.docx` (opens in Word), without needing
   (the buttons stop at 100% on the way); tapping the percentage fits the width again. The zoom is handled by the page
   script (browser zoom is off), so the thumbnail is always captured at the fitted width. Tapping an empty line or the
   empty area of a page (side margins, space after the last paragraph) selects that spot to write there directly.
-- `src/features/insert-content`: block action panel (insert before/after, edit or delete; a simpler "Escrever aqui"
-  view for empty lines and empty page areas, with "Mais ações" for the full panel), formatting (bold, a text alignment
+- `src/features/insert-content`: block action panel (insert before/after, edit or delete, with the same writing tools
+  in insert and edit; small ✕ and confirm buttons on the line that shows the selected text, while the simpler
+  "Escrever aqui" view for empty lines and empty page areas keeps its large Cancelar/Inserir buttons and has
+  "Mais ações" for the full panel), formatting (bold, a text alignment
   button that cycles center/right/left, plus a 🎨 button that opens the text color and highlight options, on the same
   row as the 📎 button that offers camera or gallery), photo adjustment (native crop, rotate, width from 10% to 100% of
-  the page with a slider, left/center/right alignment, text above, below or beside the image, resized to at most
+  the page with a slider, starting at 50%, left/center/right alignment, text above, below or beside the image, resized to at most
   1600 px; the keyboard closes once the image is attached) and undo/redo history (last 20 steps, in memory, cleared
-  when switching documents). Text beside the image is one paragraph with a floating image (`wp:anchor`, square
+  when switching documents). While the keyboard is open the panel takes at most 40% of the space above it
+  (`panelLayout.ts`), hides the action and before/after selectors and the status messages, and the document keeps the
+  draft in view. Text beside the image is one paragraph with a floating image (`wp:anchor`, square
   wrapping, left or right) and a final break with `w:clear="all"`, so the next blocks start below the image; editing
   that paragraph keeps the image and the break. The "tap an empty line" hint and the status messages under the
   toolbar close with ✕ or a swipe to the right (the hint stays closed; a status comes back when its text changes).
 - `src/features/search`: search bar inside the document (match counter, previous/next).
-- `src/features/save-share`: editor toolbar, "Save as" into a folder chosen by the user and share (Word, Drive,
-  WhatsApp...).
+- `src/features/save-share`: editor toolbar in one row: document name (cut with …, a tap shows the full name in a
+  bubble that closes on an outside tap), save button with a memory card icon (green when there are changes, ✓ when
+  saved), undo, redo, documents and a ☰ menu (search, save as, share, PDF, versions, theme, close). "Save as" goes into
+  a folder chosen by the user and share sends the file to Word, Drive, WhatsApp...
 - `src/features/export-pdf`: exports the rendered pages to PDF (`expo-print`), saved to a folder or shared.
 - `src/features/versions`: every save keeps the previous content as a version (last 10); a version can be restored.
 - `src/features/settings` and `src/shared/ui`: light/dark theme (follows the system until the user taps the ☀️/🌙

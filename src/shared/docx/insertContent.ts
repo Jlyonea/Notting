@@ -4,14 +4,7 @@ import { getBodyBlocks } from './bodyBlocks';
 import { loadDocxPackage, saveDocxPackage } from './docxPackage';
 import { isBlankParagraph } from './editBlock';
 import type { InsertImage } from './imageParagraph';
-import {
-  addImagePart,
-  calculateImageExtent,
-  createFloatingImageRun,
-  createImageParagraph,
-  getMaxImageWidthEmu,
-  getNextDrawingId,
-} from './imageParagraph';
+import { addImageDrawing, createFloatingImageRun, createImageParagraph } from './imageParagraph';
 import type { ParagraphAlignment, TextStyle } from './textParagraph';
 import { createClearingBreakRun, createTextParagraph } from './textParagraph';
 
@@ -65,28 +58,16 @@ export async function insertContent(data: Uint8Array, request: InsertContentRequ
   const newParagraphs: Element[] = [];
   const hasText = !!request.text?.trim();
   if (request.image) {
-	const relationshipId = await addImagePart(docxPackage, request.image);
-	const drawingId = await getNextDrawingId(docxPackage);
-	const extent = calculateImageExtent(
-	  request.image.widthPx,
-	  request.image.heightPx,
-	  getMaxImageWidthEmu(document),
-	  request.image.widthRatio,
-	);
+	const drawing = await addImageDrawing(docxPackage, request.image);
 	if (hasText && request.textPlacement === 'beside') {
 	  const side = request.image.alignment === 'right' ? 'right' : 'left';
 	  const paragraph = createTextParagraph(document, request.text ?? '', request.textStyle, request.textAlignment);
 	  // The text run is the last child: the image goes right before it.
-	  paragraph.insertBefore(
-		createFloatingImageRun(document, { relationshipId, drawingId, extent, side }),
-		paragraph.lastChild,
-	  );
+	  paragraph.insertBefore(createFloatingImageRun(document, { ...drawing, side }), paragraph.lastChild);
 	  paragraph.appendChild(createClearingBreakRun(document));
 	  newParagraphs.push(paragraph);
 	} else {
-	  newParagraphs.push(
-		createImageParagraph(document, { relationshipId, drawingId, extent, alignment: request.image.alignment }),
-	  );
+	  newParagraphs.push(createImageParagraph(document, { ...drawing, alignment: request.image.alignment }));
 	}
   }
   if (hasText && !(request.image && request.textPlacement === 'beside')) {

@@ -451,7 +451,7 @@ export function createViewerScript(markerPrefix: string): string {
 	element.className = DRAFT_CLASS;
 	var label = document.createElement('div');
 	label.className = 'notting-draft-label';
-	label.textContent = draft.mode === 'edit' ? 'Prévia do novo texto' : 'Prévia';
+	label.textContent = draft.mode === 'edit' ? 'Prévia da edição' : 'Prévia';
 	element.appendChild(label);
 	var image = null;
 	if (draft.imageUri) {
@@ -602,7 +602,18 @@ export function createViewerScript(markerPrefix: string): string {
 	document.documentElement.style.setProperty('--notting-background', color);
   };
 
-  window.addEventListener('resize', fitToWidth);
+  // The keyboard and the action panel shrink the page area: keeps the spot being edited in view.
+  function keepActiveSpotInView() {
+	var active = container.querySelector('.' + DRAFT_CLASS) || container.querySelector('.' + SELECTED_CLASS);
+	if (active) {
+	  active.scrollIntoView({ block: 'nearest' });
+	}
+  }
+
+  window.addEventListener('resize', function () {
+	fitToWidth();
+	keepActiveSpotInView();
+  });
   post({ type: 'ready' });
 })();
 `;

@@ -50,6 +50,13 @@ export interface FloatingImageOptions {
   side: FloatingImageSide;
 }
 
+/** What a new drawing needs once its image is stored in the package. */
+export interface ImageDrawing {
+  relationshipId: string;
+  drawingId: number;
+  extent: ImageExtent;
+}
+
 const EMUS_PER_PIXEL = 9525;
 const EMUS_PER_TWIP = 635;
 const DEFAULT_MAX_WIDTH_EMU = 5486400;
@@ -174,6 +181,21 @@ export async function getNextDrawingId(docxPackage: DocxPackage): Promise<number
   }
 
   return maxId + 1;
+}
+
+/**
+ * Stores the image in the package and returns the relationship, a free drawing id and the size on the page.
+ */
+export async function addImageDrawing(docxPackage: DocxPackage, image: InsertImage): Promise<ImageDrawing> {
+  const relationshipId = await addImagePart(docxPackage, image);
+  const drawingId = await getNextDrawingId(docxPackage);
+  const extent = calculateImageExtent(
+	image.widthPx,
+	image.heightPx,
+	getMaxImageWidthEmu(docxPackage.document),
+	image.widthRatio,
+  );
+  return { relationshipId, drawingId, extent };
 }
 
 export function createImageParagraph(document: Document, options: ImageParagraphOptions): Element {

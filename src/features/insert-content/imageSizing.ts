@@ -5,7 +5,8 @@ export type ImageRotation = 0 | 90 | 180 | 270;
 /** Limits of the image width chosen with the slider, in percent of the page content width. */
 export const MIN_IMAGE_WIDTH_PERCENT = 10;
 export const MAX_IMAGE_WIDTH_PERCENT = 100;
-export const DEFAULT_IMAGE_WIDTH_PERCENT = 100;
+/** A new image starts at half of the page width. */
+export const DEFAULT_IMAGE_WIDTH_PERCENT = 50;
 
 /**
  * Rounds the percent to a whole number inside the slider limits. Invalid values fall back to the default.

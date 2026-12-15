@@ -1,6 +1,12 @@
 import { WORD_NS, XML_NS } from './namespaces';
 import type { ParagraphAlignment } from './textParagraph';
-import { createParagraphProperties, createRunProperties, createTextParagraph } from './textParagraph';
+import {
+  applyTextStyle,
+  createParagraphProperties,
+  createRunProperties,
+  createTextParagraph,
+  readTextStyle,
+} from './textParagraph';
 import { findElements, getChildElements, parseXml } from './xml';
 
 function createDocument() {
@@ -76,5 +82,21 @@ describe('createTextParagraph', () => {
 	expect(() => createParagraphProperties(createDocument(), 'both' as ParagraphAlignment)).toThrow(
 	  'Invalid paragraph alignment',
 	);
+  });
+});
+
+describe('applyTextStyle', () => {
+  it('should return null when the style removes the only formatting', () => {
+	const document = createDocument();
+	const runProperties = createRunProperties(document, { bold: true });
+
+	expect(applyTextStyle(document, runProperties, { bold: false, color: null, highlight: null })).toBeNull();
+  });
+
+  it('should create the run properties when there were none and read back the same style', () => {
+	const document = createDocument();
+	const style = { bold: true, color: 'C62828', highlight: 'cyan' as const };
+
+	expect(readTextStyle(applyTextStyle(document, null, style))).toEqual(style);
   });
 });

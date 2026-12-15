@@ -1,10 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Image,
+  Keyboard,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 
-import type { BlockDetails, BlockRestriction } from '../../shared/docx/editBlock';
+import type { BlockDetails, BlockRestriction, ParagraphEdit } from '../../shared/docx/editBlock';
 import type { InsertContent, InsertPosition, TextPlacement } from '../../shared/docx/insertContent';
 import type { HighlightColor, ParagraphAlignment, TextStyle } from '../../shared/docx/textParagraph';
 import { ActionMenu } from '../../shared/ui/ActionMenu';
+import type { ButtonVariant } from '../../shared/ui/AppButton';
 import { AppButton } from '../../shared/ui/AppButton';
 import { Dismissible } from '../../shared/ui/Dismissible';
 import { useErrorDialog } from '../../shared/ui/errorDialogContext';
@@ -13,6 +25,7 @@ import { SegmentedControl } from '../../shared/ui/SegmentedControl';
 import { Slider } from '../../shared/ui/Slider';
 import { RADIUS, SPACING } from '../../shared/ui/theme';
 import { useTheme } from '../../shared/ui/themeContext';
+import { useKeyboardHeight } from '../../shared/ui/useKeyboardHeight';
 import type { BlockSelection, DraftMode, ViewerDraft } from '../document-viewer/DocumentViewer';
 import type { PreparedImage } from './adjustImage';
 import { prepareImage } from './adjustImage';
@@ -25,6 +38,7 @@ import {
   rotateClockwise,
   toImageWidthRatio,
 } from './imageSizing';
+import { getPanelLayout } from './panelLayout';
 import type { ImageSource, SourceImage } from './pickImage';
 import { pickImage } from './pickImage';
 
@@ -37,7 +51,7 @@ interface BlockActionPanelProps {
   loadBlockDetails: (blockIndex: number) => Promise<BlockDetails>;
   onDraftChange: (draft: ViewerDraft | null) => void;
   onInsert: (content: InsertContent) => void;
-  onEdit: (text: string) => void;
+  onEdit: (edit: ParagraphEdit) => void;
   onDelete: () => void;
   onCancel: () => void;
 }
@@ -61,6 +75,14 @@ const RESTRICTION_MESSAGES: Record<BlockRestriction, string> = {
 };
 
 const EMPTY_STYLE: TextStyle = { bold: false, color: null, highlight: null };
+
+function isSameStyle(first: TextStyle, second: TextStyle): boolean {
+  return (
+	(first.bold === true) === (second.bold === true) &&
+	(first.color ?? null) === (second.color ?? null) &&
+	(first.highlight ?? null) === (second.highlight ?? null)
+  );
+}
 
 // The first tap leaves the document default (usually left) and centers the text.
 const NEXT_TEXT_ALIGNMENT: Record<ParagraphAlignment, ParagraphAlignment> = {
@@ -113,6 +135,10 @@ export function BlockActionPanel({
   const { theme } = useTheme();
   const { colors, status } = theme;
   const { showError } = useErrorDialog();
+  const { height: windowHeight } = useWindowDimensions();
+  const keyboardHeight = useKeyboardHeight();
+  const isKeyboardOpen = keyboardHeight > 0;
+  const layout = getPanelLayout(windowHeight, keyboardHeight);
   const blockIndex = selection?.blockIndex ?? null;
   // Tapping the same block again keeps what was typed; a different spot starts over.
   const selectionKey = selection
@@ -204,6 +230,17 @@ export function BlockActionPanel({
 	};
   }, [blockIndex, mode, details, loadBlockDetails, showError]);
 
+  // Editing starts from the current look of the paragraph; a new paragraph starts plain.
+  useEffect(() => {
+	if (mode === 'insert') {
+	  setTextStyle(EMPTY_STYLE);
+	  setTextAlignment(null);
+	} else if (mode === 'edit' && details) {
+	  setTextStyle(details.style);
+	  setTextAlignment(details.alignment);
+	}
+  }, [mode, details]);
+
   useEffect(() => {
 	if (!sourceImage) {
 	  imageRequestRef.current += 1;
@@ -268,7 +305,21 @@ export function BlockActionPanel({
 	  return null;
 	}
 	if (mode === 'edit') {
-	  return details.editRestriction ? null : { blockIndex, mode, position: 'after', text: editText };
+	  if (details.editRestriction) {
+		return null;
+	  }
+	  return {
+		blockIndex,
+		mode,
+		position: 'after',
+		text: editText,
+		style: textStyle,
+		imageUri: preparedImage?.draftUri ?? null,
+		imageWidthRatio: toImageWidthRatio(imageWidthPercent),
+		imageAlignment,
+		textAlignment,
+		textPlacement,
+	  };
 	}
 	return details.deleteRestriction ? null : { blockIndex, mode, position: 'after', text: '' };
   }
@@ -314,7 +365,22 @@ export function BlockActionPanel({
 	}
   };
 
-  const isTextBeside = textPlacement === 'beside' && text.trim().length > 0;
+  // Insert and edit share the same writing tools; only the text being written differs.
+  const composerText = mode === 'edit' ? editText : text;
+  const setComposerText = mode === 'edit' ? setEditText : setText;
+  const isTextBeside = textPlacement === 'beside' && composerText.trim().length > 0;
+
+  const buildImage = (): InsertContent['image'] =>
+	preparedImage
+	  ? {
+		  data: preparedImage.data,
+		  extension: preparedImage.extension,
+		  widthPx: preparedImage.widthPx,
+		  heightPx: preparedImage.heightPx,
+		  widthRatio: toImageWidthRatio(imageWidthPercent),
+		  alignment: imageAlignment,
+		}
+	  : null;
 
   const handleInsert = () => {
 	onInsert({
@@ -324,22 +390,32 @@ export function BlockActionPanel({
 	  textAlignment: textAlignment ?? undefined,
 	  textPlacement,
 	  replaceBlank,
-	  image: preparedImage
-		? {
-			data: preparedImage.data,
-			extension: preparedImage.extension,
-			widthPx: preparedImage.widthPx,
-			heightPx: preparedImage.heightPx,
-			widthRatio: toImageWidthRatio(imageWidthPercent),
-			alignment: imageAlignment,
-		  }
-		: null,
+	  image: buildImage(),
+	});
+  };
+
+  const isStyleChanged = details !== null && !isSameStyle(textStyle, details.style);
+  const isAlignmentChanged = details !== null && textAlignment !== null && textAlignment !== details.alignment;
+
+  const handleEdit = () => {
+	// Formatting is only sent when it changed, so a paragraph with mixed formatting keeps it.
+	onEdit({
+	  text: editText,
+	  textStyle: isStyleChanged ? textStyle : undefined,
+	  textAlignment: isAlignmentChanged && textAlignment ? textAlignment : undefined,
+	  textPlacement,
+	  image: buildImage(),
 	});
   };
 
   const restriction = details ? (mode === 'edit' ? details.editRestriction : details.deleteRestriction) : null;
   const canInsert = !isBusy && !isPreparingImage && (text.trim().length > 0 || preparedImage !== null);
-  const canEdit = !isBusy && details !== null && !details.editRestriction && editText !== details.text;
+  const canEdit =
+	!isBusy &&
+	!isPreparingImage &&
+	details !== null &&
+	!details.editRestriction &&
+	(editText !== details.text || isStyleChanged || isAlignmentChanged || preparedImage !== null);
   const canDelete = !isBusy && details !== null && !details.deleteRestriction;
 
   const highlightSwatch = HIGHLIGHTS.find((highlight) => highlight.value === (textStyle.highlight ?? null))?.swatch ?? null;
@@ -426,9 +502,16 @@ export function BlockActionPanel({
 	);
   };
 
-  const renderInsert = () => (
+  const composerPlaceholder =
+	mode === 'edit'
+	  ? 'Texto do parágrafo'
+	  : isQuickWrite
+		? 'Escreva aqui… (ou anexe uma foto 📎)'
+		: 'Anotação (opcional se houver imagem)';
+
+  const renderComposer = () => (
 	<>
-	  {!isQuickWrite && (
+	  {mode === 'insert' && !isQuickWrite && !isKeyboardOpen && (
 		<SegmentedControl
 		  options={[
 			{ value: 'before', label: '⬆ Antes' },
@@ -442,10 +525,13 @@ export function BlockActionPanel({
 
 	  <TextInput
 		ref={inputRef}
-		style={[styles.input, { color: colors.text, backgroundColor: colors.inputBackground, borderColor: colors.border }]}
-		value={text}
-		onChangeText={setText}
-		placeholder={isQuickWrite ? 'Escreva aqui… (ou anexe uma foto 📎)' : 'Anotação (opcional se houver imagem)'}
+		style={[
+		  styles.input,
+		  { maxHeight: layout.inputMaxHeight, color: colors.text, backgroundColor: colors.inputBackground, borderColor: colors.border },
+		]}
+		value={composerText}
+		onChangeText={setComposerText}
+		placeholder={composerPlaceholder}
 		placeholderTextColor={colors.placeholder}
 		multiline
 		editable={!isBusy}
@@ -541,7 +627,7 @@ export function BlockActionPanel({
 			  />
 			</View>
 		  </View>
-		  {text.trim() ? (
+		  {composerText.trim() ? (
 			<View style={styles.row}>
 			  <Text style={[styles.placementLabel, { color: colors.textMuted }]}>Texto</Text>
 			  <View style={styles.flex}>
@@ -591,18 +677,12 @@ export function BlockActionPanel({
   const renderEdit = () =>
 	renderDetailsState() ?? (
 	  <>
-		<TextInput
-		  style={[styles.input, { color: colors.text, backgroundColor: colors.inputBackground, borderColor: colors.border }]}
-		  value={editText}
-		  onChangeText={setEditText}
-		  placeholder="Texto do parágrafo"
-		  placeholderTextColor={colors.placeholder}
-		  multiline
-		  editable={!isBusy}
-		/>
-		<Text style={[styles.helper, { color: colors.textMuted }]}>
-		  O estilo do parágrafo é mantido. Imagens do parágrafo continuam no lugar.
-		</Text>
+		{renderComposer()}
+		{!isKeyboardOpen && (
+		  <Text style={[styles.helper, { color: colors.textMuted }]}>
+			Imagens que o parágrafo já tem continuam no lugar.
+		  </Text>
+		)}
 	  </>
 	);
 
@@ -615,17 +695,14 @@ export function BlockActionPanel({
 	  </View>
 	);
 
-  const renderConfirm = () => {
-	switch (mode) {
-	  case 'insert':
-		return <AppButton label="Inserir" icon="➕" variant="primary" disabled={!canInsert} style={styles.flex} onPress={handleInsert} />;
-	  case 'edit':
-		return (
-		  <AppButton label="Aplicar" icon="✔" variant="success" disabled={!canEdit} style={styles.flex} onPress={() => onEdit(editText)} />
-		);
-	  case 'delete':
-		return <AppButton label="Excluir" icon="🗑" variant="danger" disabled={!canDelete} style={styles.flex} onPress={onDelete} />;
-	}
+  // compact: small button on the selected text line; otherwise a full button in the footer.
+  const renderConfirm = (compact: boolean) => {
+	const confirms: Record<DraftMode, { label: string; icon: string; variant: ButtonVariant; disabled: boolean; onPress: () => void }> = {
+	  insert: { label: 'Inserir', icon: '➕', variant: 'primary', disabled: !canInsert, onPress: handleInsert },
+	  edit: { label: 'Aplicar', icon: '✔', variant: 'success', disabled: !canEdit, onPress: handleEdit },
+	  delete: { label: 'Excluir', icon: '🗑', variant: 'danger', disabled: !canDelete, onPress: onDelete },
+	};
+	return <AppButton {...confirms[mode]} compact={compact} style={compact ? undefined : styles.flex} />;
   };
 
   const renderHeader = (current: BlockSelection) => {
@@ -654,36 +731,49 @@ export function BlockActionPanel({
 	}
 	return (
 	  <>
-		<Text style={[styles.selection, { color: colors.textSecondary }]} numberOfLines={2}>
-		  📍 “{current.previewText || '(bloco vazio)'}”
-		</Text>
+		<View style={styles.row}>
+		  <Text style={[styles.selection, styles.flex, { color: colors.textSecondary }]} numberOfLines={1}>
+			📍 “{current.previewText || '(bloco vazio)'}”
+		  </Text>
+		  <IconButton icon="✕" accessibilityLabel="Cancelar" compact disabled={isBusy} onPress={onCancel} />
+		  {renderConfirm(true)}
+		</View>
 
-		<SegmentedControl
-		  options={[
-			{ value: 'insert', label: '➕ Inserir' },
-			{ value: 'edit', label: '✏️ Editar' },
-			{ value: 'delete', label: '🗑 Excluir' },
-		  ]}
-		  value={mode}
-		  disabled={isBusy}
-		  onChange={setMode}
-		/>
+		{/* While typing, the keyboard needs the space; the action can be changed after closing it. */}
+		{!isKeyboardOpen && (
+		  <SegmentedControl
+			options={[
+			  { value: 'insert', label: '➕ Inserir' },
+			  { value: 'edit', label: '✏️ Editar' },
+			  { value: 'delete', label: '🗑 Excluir' },
+			]}
+			value={mode}
+			disabled={isBusy}
+			onChange={setMode}
+		  />
+		)}
 	  </>
 	);
   };
 
   return (
 	<View style={[styles.panel, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
-	  <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+	  <ScrollView
+		style={{ maxHeight: layout.scrollMaxHeight }}
+		contentContainerStyle={styles.content}
+		keyboardShouldPersistTaps="handled"
+	  >
 		{renderHeader(selection)}
 
-		{mode === 'insert' ? renderInsert() : mode === 'edit' ? renderEdit() : renderDelete()}
+		{mode === 'insert' ? renderComposer() : mode === 'edit' ? renderEdit() : renderDelete()}
 	  </ScrollView>
 
-	  <View style={[styles.row, styles.footer]}>
-		<AppButton label="Cancelar" variant="neutral" disabled={isBusy} style={styles.flex} onPress={onCancel} />
-		{renderConfirm()}
-	  </View>
+	  {isQuickWrite && (
+		<View style={[styles.row, styles.footer]}>
+		  <AppButton label="Cancelar" variant="neutral" disabled={isBusy} style={styles.flex} onPress={onCancel} />
+		  {renderConfirm(false)}
+		</View>
+	  )}
 	</View>
   );
 }
@@ -694,9 +784,6 @@ const styles = StyleSheet.create({
   },
   hintPanel: {
 	padding: SPACING.md,
-  },
-  scroll: {
-	maxHeight: 340,
   },
   content: {
 	padding: SPACING.md,
@@ -724,7 +811,6 @@ const styles = StyleSheet.create({
   },
   input: {
 	minHeight: 52,
-	maxHeight: 140,
 	borderWidth: 1,
 	borderRadius: RADIUS.md,
 	padding: SPACING.sm + 2,
