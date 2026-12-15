@@ -1,6 +1,6 @@
 /** Zoom relative to "fit to width": 1 (FIT_ZOOM) shows the whole page width on the screen. */
 export const FIT_ZOOM = 1;
-export const MIN_ZOOM = 0.2;
+export const MIN_ZOOM = 0.4;
 export const MAX_ZOOM = 4;
 export const ZOOM_STEP = 1.25;
 

@@ -4,6 +4,7 @@ import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, Text
 import type { BlockDetails, BlockRestriction } from '../../shared/docx/editBlock';
 import type { InsertContent, InsertPosition } from '../../shared/docx/insertContent';
 import type { HighlightColor, TextStyle } from '../../shared/docx/textParagraph';
+import { ActionMenu } from '../../shared/ui/ActionMenu';
 import { AppButton } from '../../shared/ui/AppButton';
 import { useErrorDialog } from '../../shared/ui/errorDialogContext';
 import { IconButton } from '../../shared/ui/IconButton';
@@ -73,6 +74,7 @@ export function BlockActionPanel({
   const [text, setText] = useState('');
   const [textStyle, setTextStyle] = useState<TextStyle>(EMPTY_STYLE);
   const [isStyleOpen, setIsStyleOpen] = useState(false);
+  const [isAttachMenuOpen, setIsAttachMenuOpen] = useState(false);
   const [showAllActions, setShowAllActions] = useState(false);
   const [sourceImage, setSourceImage] = useState<SourceImage | null>(null);
   const [rotation, setRotation] = useState<ImageRotation>(0);
@@ -97,6 +99,7 @@ export function BlockActionPanel({
 	setText('');
 	setTextStyle(EMPTY_STYLE);
 	setIsStyleOpen(false);
+	setIsAttachMenuOpen(false);
 	setShowAllActions(false);
 	setSourceImage(null);
 	setRotation(0);
@@ -331,7 +334,7 @@ export function BlockActionPanel({
 		style={[styles.input, { color: colors.text, backgroundColor: colors.inputBackground, borderColor: colors.border }]}
 		value={text}
 		onChangeText={setText}
-		placeholder={isQuickWrite ? 'Escreva aqui… (ou adicione uma foto)' : 'Anotação (opcional se houver imagem)'}
+		placeholder={isQuickWrite ? 'Escreva aqui… (ou anexe uma foto 📎)' : 'Anotação (opcional se houver imagem)'}
 		placeholderTextColor={colors.placeholder}
 		multiline
 		editable={!isBusy}
@@ -371,71 +374,62 @@ export function BlockActionPanel({
 		  </Text>
 		  <Text style={[styles.styleToggleCaret, { color: colors.textSecondary }]}>{isStyleOpen ? '▴' : '▾'}</Text>
 		</Pressable>
+		<AppButton
+		  label={sourceImage ? 'Trocar imagem' : 'Anexar'}
+		  icon="📎"
+		  variant="neutral"
+		  compact
+		  disabled={isBusy}
+		  style={styles.attachButton}
+		  onPress={() => setIsAttachMenuOpen(true)}
+		/>
 	  </View>
 
 	  {isStyleOpen && renderStylePicker()}
 
 	  {sourceImage ? (
 		<View style={[styles.imageCard, { borderColor: colors.border, backgroundColor: colors.surfaceAlt }]}>
-		  <View style={styles.row}>
-			<View style={[styles.thumbnail, { backgroundColor: colors.surface }]}>
-			  {preparedImage && !isPreparingImage ? (
-				<Image source={{ uri: preparedImage.previewUri }} style={styles.thumbnailImage} resizeMode="contain" />
-			  ) : (
-				<ActivityIndicator color={colors.primary} />
-			  )}
-			</View>
-			<View style={styles.imageActions}>
-			  <AppButton
-				label="Girar 90°"
+		  <View style={[styles.thumbnail, { backgroundColor: colors.surface }]}>
+			{preparedImage && !isPreparingImage ? (
+			  <Image source={{ uri: preparedImage.previewUri }} style={styles.thumbnailImage} resizeMode="contain" />
+			) : (
+			  <ActivityIndicator color={colors.primary} />
+			)}
+		  </View>
+		  <View style={styles.imageActions}>
+			<SegmentedControl
+			  options={[
+				{ value: 'small', label: 'P' },
+				{ value: 'medium', label: 'M' },
+				{ value: 'large', label: 'G' },
+			  ]}
+			  value={imageSize}
+			  disabled={isBusy}
+			  onChange={setImageSize}
+			/>
+			<View style={styles.row}>
+			  <Text style={[styles.imageSizeLabel, { color: colors.textMuted }]}>Tamanho na página</Text>
+			  <IconButton
 				icon="↻"
-				variant="neutral"
-				compact
+				accessibilityLabel="Girar 90 graus"
 				disabled={isBusy || isPreparingImage}
 				onPress={() => setRotation(rotateClockwise)}
 			  />
-			  <AppButton
-				label="Remover"
-				icon="🗑"
-				variant="ghost"
-				compact
-				disabled={isBusy}
-				onPress={() => setSourceImage(null)}
-			  />
+			  <IconButton icon="🗑" accessibilityLabel="Remover imagem" disabled={isBusy} onPress={() => setSourceImage(null)} />
 			</View>
 		  </View>
-		  <Text style={[styles.formatLabel, { color: colors.textMuted }]}>Tamanho na página</Text>
-		  <SegmentedControl
-			options={[
-			  { value: 'small', label: 'Pequena' },
-			  { value: 'medium', label: 'Média' },
-			  { value: 'large', label: 'Grande' },
-			]}
-			value={imageSize}
-			disabled={isBusy}
-			onChange={setImageSize}
-		  />
 		</View>
-	  ) : (
-		<View style={styles.row}>
-		  <AppButton
-			label="Galeria"
-			icon="🖼"
-			variant="neutral"
-			disabled={isBusy}
-			style={styles.flex}
-			onPress={() => handlePickImage('gallery')}
-		  />
-		  <AppButton
-			label="Câmera"
-			icon="📷"
-			variant="neutral"
-			disabled={isBusy}
-			style={styles.flex}
-			onPress={() => handlePickImage('camera')}
-		  />
-		</View>
-	  )}
+	  ) : null}
+
+	  <ActionMenu
+		visible={isAttachMenuOpen}
+		title="Anexar imagem"
+		items={[
+		  { key: 'camera', icon: '📷', label: 'Câmera', description: 'Tirar uma foto agora', onPress: () => handlePickImage('camera') },
+		  { key: 'gallery', icon: '🖼', label: 'Galeria', description: 'Escolher uma foto do celular', onPress: () => handlePickImage('gallery') },
+		]}
+		onClose={() => setIsAttachMenuOpen(false)}
+	  />
 	</>
   );
 
@@ -593,7 +587,7 @@ const styles = StyleSheet.create({
 	flex: 1,
   },
   input: {
-	minHeight: 64,
+	minHeight: 52,
 	maxHeight: 140,
 	borderWidth: 1,
 	borderRadius: RADIUS.md,
@@ -673,14 +667,16 @@ const styles = StyleSheet.create({
 	fontWeight: '800',
   },
   imageCard: {
+	flexDirection: 'row',
+	alignItems: 'center',
 	gap: SPACING.sm,
 	padding: SPACING.sm,
 	borderWidth: 1,
 	borderRadius: RADIUS.md,
   },
   thumbnail: {
-	width: 72,
-	height: 72,
+	width: 84,
+	height: 84,
 	borderRadius: RADIUS.sm,
 	alignItems: 'center',
 	justifyContent: 'center',
@@ -693,6 +689,15 @@ const styles = StyleSheet.create({
   imageActions: {
 	flex: 1,
 	gap: SPACING.xs,
+  },
+  imageSizeLabel: {
+	flex: 1,
+	fontSize: 12,
+	fontWeight: '700',
+  },
+  attachButton: {
+	flex: 1,
+	minHeight: 40,
   },
   notice: {
 	padding: SPACING.md,

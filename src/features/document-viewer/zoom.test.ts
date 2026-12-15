@@ -9,9 +9,9 @@ describe('clampZoom', () => {
 	expect(clampZoom(0.5)).toBe(0.5);
   });
 
-  it('should return the minimum when the zoom is below 20%', () => {
-	expect(MIN_ZOOM).toBe(0.2);
-	expect(clampZoom(0.1)).toBe(MIN_ZOOM);
+  it('should return the minimum when the zoom is below 40%', () => {
+	expect(MIN_ZOOM).toBe(0.4);
+	expect(clampZoom(0.2)).toBe(MIN_ZOOM);
   });
 
   it('should return the maximum when the zoom is above the limit', () => {
@@ -60,7 +60,7 @@ describe('formatZoom', () => {
 	expect(formatZoom(1)).toBe('100%');
   });
 
-  it('should show 20% when the zoom is at the minimum', () => {
-	expect(formatZoom(MIN_ZOOM)).toBe('20%');
+  it('should show 40% when the zoom is at the minimum', () => {
+	expect(formatZoom(MIN_ZOOM)).toBe('40%');
   });
 });

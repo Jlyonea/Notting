@@ -14,13 +14,13 @@ at the chosen point and save it back as `.docx` (opens in Word), without needing
   [docx-preview](https://github.com/VolodymyrBaydalka/docxjs) (offline). A preview copy gets one bookmark per block,
   so a tap is mapped back to the block index. The WebView also shows a draft of the change at the chosen point before
   it is confirmed, highlights search matches and exports the rendered pages for the PDF. Pages open fitted to the
-  screen width (scroll down to read) and can be zoomed from 20% to 400% with a pinch or the floating `− 100% +` buttons
+  screen width (scroll down to read) and can be zoomed from 40% to 400% with a pinch or the floating `− 100% +` buttons
   (the buttons stop at 100% on the way); tapping the percentage fits the width again. The zoom is handled by the page
   script (browser zoom is off), so the thumbnail is always captured at the fitted width. Tapping an empty line or the
   empty area of a page (side margins, space after the last paragraph) selects that spot to write there directly.
 - `src/features/insert-content`: block action panel (insert before/after, edit or delete; a simpler "Escrever aqui"
   view for empty lines and empty page areas, with "Mais ações" for the full panel), formatting (bold plus a 🎨 button
-  that opens the text color and highlight options), photo
+  that opens the text color and highlight options, on the same row as the 📎 button that offers camera or gallery), photo
   adjustment (native crop, rotate, small/medium/large size, resized to at most 1600 px) and undo/redo history
   (last 20 steps, in memory, cleared when switching documents).
 - `src/features/search`: search bar inside the document (match counter, previous/next).
