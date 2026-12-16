@@ -34,7 +34,9 @@ at the chosen point and save it back as `.docx` (opens in Word), without needing
   the page with a slider, starting at 50%, left/center/right alignment, text above, below or beside the image, resized to at most
   1600 px; the keyboard closes once the image is attached) and undo/redo history (last 20 steps, in memory, cleared
   when switching documents). Tapping a picture of the document opens it in edit mode with the same image tools,
-  starting from its current size and position (the picture is copied to the cache for the preview). The status
+  starting from its current size and position (the picture is copied to the cache for the preview). A handle at the
+  top of the panel resizes it: drag up to make it taller, down to make it shorter (`panelHeight.ts`: from 120 px up to
+  75% of the space above the keyboard, 340 px by default; the chosen height is saved in the settings). The status
   messages hide while the keyboard is open. Text beside the image is one paragraph with a floating image (`wp:anchor`, square
   wrapping, left or right) and a final break with `w:clear="all"`, so the next blocks start below the image; editing
   that paragraph keeps the image and the break. The "tap an empty line" hint and the status messages under the
@@ -61,6 +63,9 @@ at the chosen point and save it back as `.docx` (opens in Word), without needing
   version. After a restart the copy is shown in yellow under its document ("Unsaved copy, created when the app was
   closed") next to the previous version date; it can be opened, saved over the previous version (asks first) or
   discarded. Copies written while the app is still alive are removed when the user saves or discards normally.
+  The list and the open document are refreshed as soon as the copy is written or removed. Tapping a document that
+  has a copy asks which version to open (unsaved copy or previous version). If the previous version is open, Save
+  stays enabled and asks what to do with the copy: open it, delete it, or save and delete/keep it.
   Status colors: green = saved, yellow = warning/unsaved, red = delete/discard.
 - `src/features/permissions`: welcome screen on the first launch. It explains and asks for the camera and photos
   permissions, shows each state (green allowed, red denied, yellow pending) and opens the phone settings when one was

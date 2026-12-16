@@ -37,7 +37,12 @@ describe('appSettings', () => {
 
   describe('parseSettings', () => {
 	it('should return the saved settings when the file was written by the app', () => {
-	  const settings = { themePreference: 'dark' as const, hasSeenPermissionsIntro: true, hasDismissedTapHint: true };
+	  const settings = {
+		themePreference: 'dark' as const,
+		hasSeenPermissionsIntro: true,
+		hasDismissedTapHint: true,
+		actionPanelHeight: 420,
+	  };
 
 	  expect(parseSettings(serializeSettings(settings))).toEqual(settings);
 	});
@@ -47,7 +52,13 @@ describe('appSettings', () => {
 		themePreference: 'light',
 		hasSeenPermissionsIntro: false,
 		hasDismissedTapHint: false,
+		actionPanelHeight: null,
 	  });
+	});
+
+	it('should ignore an invalid panel height', () => {
+	  expect(parseSettings('{"actionPanelHeight":"tall"}').actionPanelHeight).toBeNull();
+	  expect(parseSettings('{"actionPanelHeight":-5}').actionPanelHeight).toBeNull();
 	});
 
 	it('should return the defaults when the file is invalid', () => {

@@ -4,6 +4,8 @@ import { formatUpdatedAt } from './documentDetails';
 
 export type UnsavedChangesChoice = 'save' | 'discard' | 'cancel';
 export type DuplicateDocumentChoice = 'replace' | 'keepBoth' | 'cancel';
+export type OpenVersionChoice = 'recovery' | 'original' | 'cancel';
+export type PendingRecoverySaveChoice = 'openCopy' | 'discardCopy' | 'saveAndDiscard' | 'saveAndKeep' | 'cancel';
 
 export function askUnsavedChanges(documentName: string): Promise<UnsavedChangesChoice> {
   return showDialog<UnsavedChangesChoice>({
@@ -80,6 +82,65 @@ export function confirmDiscardRecovery(documentName: string, copyCreatedAt: numb
 	  { value: false, label: 'Cancelar', variant: 'neutral' },
 	],
 	cancelValue: false,
+  });
+}
+
+export function askWhichVersion(
+  documentName: string,
+  copyCreatedAt: number,
+  previousVersionSavedAt: number,
+): Promise<OpenVersionChoice> {
+  return showDialog<OpenVersionChoice>({
+	tone: 'warning',
+	icon: '📂',
+	title: 'Qual versão abrir?',
+	subject: documentName,
+	message: `Este documento tem uma cópia não salva, criada em ${formatUpdatedAt(copyCreatedAt)}. A versão anterior foi salva em ${formatUpdatedAt(previousVersionSavedAt)}.`,
+	buttons: [
+	  { value: 'recovery', label: 'Abrir cópia não salva', icon: '⚠️', variant: 'primary' },
+	  { value: 'original', label: 'Abrir versão anterior', icon: '🕘', variant: 'neutral' },
+	  { value: 'cancel', label: 'Cancelar', variant: 'ghost' },
+	],
+	cancelValue: 'cancel',
+  });
+}
+
+/**
+ * Asks what to do with an unsaved copy from an earlier session when the user saves the previous version.
+ */
+export function askPendingRecoveryOnSave(
+  documentName: string,
+  copyCreatedAt: number,
+  hasChanges: boolean,
+): Promise<PendingRecoverySaveChoice> {
+  const copyDate = formatUpdatedAt(copyCreatedAt);
+  if (hasChanges) {
+	return showDialog<PendingRecoverySaveChoice>({
+	  tone: 'warning',
+	  icon: '💾',
+	  title: 'Existe uma cópia não salva',
+	  subject: documentName,
+	  message: `Você está salvando a versão anterior. A cópia não salva de ${copyDate} não entra neste salvamento.`,
+	  buttons: [
+		{ value: 'saveAndDiscard', label: 'Salvar e apagar a cópia', icon: '💾', variant: 'success' },
+		{ value: 'saveAndKeep', label: 'Salvar e manter a cópia', icon: '📄', variant: 'neutral' },
+		{ value: 'cancel', label: 'Cancelar', variant: 'ghost' },
+	  ],
+	  cancelValue: 'cancel',
+	});
+  }
+  return showDialog<PendingRecoverySaveChoice>({
+	tone: 'warning',
+	icon: '⚠️',
+	title: 'Nada para salvar nesta versão',
+	subject: documentName,
+	message: `Esta é a versão anterior, sem alterações. As suas edições estão na cópia não salva de ${copyDate}: abra a cópia para revisar e salvar.`,
+	buttons: [
+	  { value: 'openCopy', label: 'Abrir cópia não salva', icon: '⚠️', variant: 'primary' },
+	  { value: 'discardCopy', label: 'Apagar a cópia', icon: '🗑', variant: 'danger' },
+	  { value: 'cancel', label: 'Manter como está', variant: 'ghost' },
+	],
+	cancelValue: 'cancel',
   });
 }
 

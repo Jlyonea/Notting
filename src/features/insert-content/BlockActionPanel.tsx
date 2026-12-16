@@ -3,13 +3,16 @@ import {
   ActivityIndicator,
   Image,
   Keyboard,
+  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
+import type { AccessibilityActionEvent } from 'react-native';
 
 import type { BlockDetails, BlockRestriction, ParagraphEdit } from '../../shared/docx/editBlock';
 import type { ImageBlockEdit } from '../../shared/docx/imageBlock';
@@ -25,6 +28,7 @@ import { SegmentedControl } from '../../shared/ui/SegmentedControl';
 import { Slider } from '../../shared/ui/Slider';
 import { RADIUS, SPACING } from '../../shared/ui/theme';
 import { useTheme } from '../../shared/ui/themeContext';
+import { useKeyboardHeight } from '../../shared/ui/useKeyboardHeight';
 import type { BlockSelection, DraftMode, ViewerDraft } from '../document-viewer/DocumentViewer';
 import type { PreparedImage } from './adjustImage';
 import { loadDocumentImage, prepareImage } from './adjustImage';
@@ -38,6 +42,13 @@ import {
   rotateClockwise,
   toImageWidthRatio,
 } from './imageSizing';
+import {
+  clampPanelHeight,
+  DEFAULT_PANEL_HEIGHT,
+  dragPanelHeight,
+  getMaxPanelHeight,
+  PANEL_HEIGHT_STEP,
+} from './panelHeight';
 import type { ImageSource, SourceImage } from './pickImage';
 import { pickImage } from './pickImage';
 
@@ -55,6 +66,10 @@ interface BlockActionPanelProps {
   onEditImage: (edit: ImageBlockEdit) => void;
   onDelete: () => void;
   onCancel: () => void;
+  /** Height chosen by the user for the scrollable part, or null for the default. */
+  height: number | null;
+  /** Called when the user lets go of the resize handle. */
+  onHeightChange: (height: number) => void;
 }
 
 const DRAFT_DELAY_MS = 300;
@@ -138,10 +153,22 @@ export function BlockActionPanel({
   onEditImage,
   onDelete,
   onCancel,
+  height,
+  onHeightChange,
 }: BlockActionPanelProps) {
   const { theme } = useTheme();
   const { colors, status } = theme;
   const { showError } = useErrorDialog();
+  const { height: windowHeight } = useWindowDimensions();
+  const keyboardHeight = useKeyboardHeight();
+  // Height while the handle is being dragged; null shows the saved height.
+  const [dragHeight, setDragHeight] = useState<number | null>(null);
+  const maxPanelHeight = getMaxPanelHeight(windowHeight, keyboardHeight);
+  const panelHeight = clampPanelHeight(dragHeight ?? height ?? DEFAULT_PANEL_HEIGHT, maxPanelHeight);
+  // The responder is created once; it reads the latest values from here.
+  const resizeRef = useRef({ maxPanelHeight, renderedHeight: 0, startHeight: 0, currentHeight: 0, onHeightChange });
+  resizeRef.current.maxPanelHeight = maxPanelHeight;
+  resizeRef.current.onHeightChange = onHeightChange;
   const blockIndex = selection?.blockIndex ?? null;
   // Tapping the same block again keeps what was typed; a different spot starts over.
   const selectionKey = selection
@@ -327,6 +354,45 @@ export function BlockActionPanel({
   }, [draftKey, onDraftChange]);
 
   useEffect(() => () => onDraftChange(null), [onDraftChange]);
+
+  const resizeResponder = useRef(
+	PanResponder.create({
+	  onStartShouldSetPanResponder: () => true,
+	  onMoveShouldSetPanResponder: () => true,
+	  onPanResponderTerminationRequest: () => false,
+	  onPanResponderGrant: () => {
+		const resize = resizeRef.current;
+		// Starts from the height on the screen, which is smaller than the limit when the content is short.
+		resize.startHeight = clampPanelHeight(resize.renderedHeight || DEFAULT_PANEL_HEIGHT, resize.maxPanelHeight);
+		resize.currentHeight = resize.startHeight;
+		setDragHeight(resize.startHeight);
+	  },
+	  onPanResponderMove: (_event, gesture) => {
+		const resize = resizeRef.current;
+		resize.currentHeight = dragPanelHeight(resize.startHeight, gesture.dy, resize.maxPanelHeight);
+		setDragHeight(resize.currentHeight);
+	  },
+	  onPanResponderRelease: () => finishResize(),
+	  onPanResponderTerminate: () => finishResize(),
+	}),
+  ).current;
+
+  function finishResize() {
+	setDragHeight(null);
+	const resize = resizeRef.current;
+	// A tap without dragging keeps the saved height (the panel may be shorter than it only because of its content).
+	if (resize.currentHeight !== resize.startHeight) {
+	  resize.onHeightChange(resize.currentHeight);
+	}
+  }
+
+  const handleResizeAccessibilityAction = (event: AccessibilityActionEvent) => {
+	const direction = event.nativeEvent.actionName === 'increment' ? -1 : event.nativeEvent.actionName === 'decrement' ? 1 : 0;
+	if (direction !== 0) {
+	  const start = clampPanelHeight(resizeRef.current.renderedHeight || panelHeight, maxPanelHeight);
+	  onHeightChange(dragPanelHeight(start, direction * PANEL_HEIGHT_STEP, maxPanelHeight));
+	}
+  };
 
   function buildDraft(): ViewerDraft | null {
 	if (blockIndex === null) {
@@ -884,9 +950,28 @@ export function BlockActionPanel({
 
   return (
 	<View style={[styles.panel, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
+	  <View
+		accessible
+		accessibilityRole="adjustable"
+		accessibilityLabel="Altura da caixa"
+		accessibilityHint="Arraste para cima para aumentar ou para baixo para diminuir"
+		accessibilityValue={{ text: `${Math.round(panelHeight)} pontos` }}
+		accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+		onAccessibilityAction={handleResizeAccessibilityAction}
+		hitSlop={{ top: 8, bottom: 4 }}
+		style={styles.handleArea}
+		{...resizeResponder.panHandlers}
+	  >
+		<View
+		  style={[styles.handleBar, { backgroundColor: dragHeight !== null ? colors.primary : colors.textMuted }]}
+		/>
+	  </View>
 	  <ScrollView
-		style={styles.scroll}
-		contentContainerStyle={styles.content}
+		style={{ maxHeight: panelHeight }}
+		contentContainerStyle={[styles.content, styles.contentBelowHandle]}
+		onLayout={(event) => {
+		  resizeRef.current.renderedHeight = event.nativeEvent.layout.height;
+		}}
 		keyboardShouldPersistTaps="handled"
 	  >
 		{renderHeader(selection)}
@@ -911,12 +996,23 @@ const styles = StyleSheet.create({
   hintPanel: {
 	padding: SPACING.md,
   },
-  scroll: {
-	maxHeight: 340,
+  handleArea: {
+	alignItems: 'center',
+	justifyContent: 'center',
+	height: 20,
+  },
+  handleBar: {
+	width: 44,
+	height: 5,
+	borderRadius: RADIUS.pill,
+	opacity: 0.7,
   },
   content: {
 	padding: SPACING.md,
 	gap: SPACING.sm + 2,
+  },
+  contentBelowHandle: {
+	paddingTop: SPACING.xs,
   },
   footer: {
 	paddingHorizontal: SPACING.md,

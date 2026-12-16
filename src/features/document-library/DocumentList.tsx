@@ -103,9 +103,16 @@ export function DocumentList({
 					  </Text>
 					)}
 					{recovery ? (
-					  <Text style={[styles.status, { color: status.info.text }]}>
-						🕘 Versão anterior · salva em {formatUpdatedAt(item.updatedAt)}
-					  </Text>
+					  <>
+						<Text style={[styles.status, { color: status.info.text }]}>
+						  🕘 Versão anterior · salva em {formatUpdatedAt(item.updatedAt)}
+						</Text>
+						{!isActive && (
+						  <Text style={[styles.details, { color: colors.textMuted }]}>
+							Toque para escolher: cópia não salva ou versão anterior.
+						  </Text>
+						)}
+					  </>
 					) : (
 					  <Text style={[styles.status, { color: status.success.text }]}>✅ Salvo em {formatUpdatedAt(item.updatedAt)}</Text>
 					)}

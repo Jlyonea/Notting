@@ -6,12 +6,15 @@ export interface AppSettings {
   hasSeenPermissionsIntro: boolean;
   /** True once the user closed the "tap an empty line" hint of the editor. */
   hasDismissedTapHint: boolean;
+  /** Height chosen by dragging the action panel handle, or null for the default height. */
+  actionPanelHeight: number | null;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
   themePreference: 'system',
   hasSeenPermissionsIntro: false,
   hasDismissedTapHint: false,
+  actionPanelHeight: null,
 };
 
 const THEME_PREFERENCES: ThemePreference[] = ['system', 'light', 'dark'];
@@ -49,13 +52,18 @@ export function parseSettings(json: string): AppSettings {
 	if (typeof parsed !== 'object' || parsed === null) {
 	  return DEFAULT_SETTINGS;
 	}
-	const { themePreference, hasSeenPermissionsIntro, hasDismissedTapHint } = parsed as Record<string, unknown>;
+	const values = parsed as Record<string, unknown>;
+	const { themePreference, hasSeenPermissionsIntro, hasDismissedTapHint, actionPanelHeight } = values;
 	return {
 	  themePreference: THEME_PREFERENCES.includes(themePreference as ThemePreference)
 		? (themePreference as ThemePreference)
 		: DEFAULT_SETTINGS.themePreference,
 	  hasSeenPermissionsIntro: hasSeenPermissionsIntro === true,
 	  hasDismissedTapHint: hasDismissedTapHint === true,
+	  actionPanelHeight:
+		typeof actionPanelHeight === 'number' && Number.isFinite(actionPanelHeight) && actionPanelHeight > 0
+		  ? actionPanelHeight
+		  : null,
 	};
   } catch {
 	return DEFAULT_SETTINGS;

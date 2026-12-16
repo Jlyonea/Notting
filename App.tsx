@@ -32,7 +32,9 @@ import { findDocumentByName } from './src/features/document-library/libraryIndex
 import { LibraryScreen } from './src/features/document-library/LibraryScreen';
 import {
   askDuplicateDocument,
+  askPendingRecoveryOnSave,
   askUnsavedChanges,
+  askWhichVersion,
   confirmDeleteDocument,
   confirmDiscardRecovery,
   confirmReplaceWithRecovery,
@@ -121,10 +123,14 @@ function NottingApp() {
   const [isBusy, setIsBusy] = useState(false);
   const [busyMessage, setBusyMessage] = useState<string | null>(null);
   const [hasSessionRecovery, setHasSessionRecovery] = useState(false);
+  // Creation time of the earlier unsaved copy the user chose to keep while saving the previous version.
+  const [keptRecoveryCreatedAt, setKeptRecoveryCreatedAt] = useState<number | null>(null);
   // Null until the settings are read, so the library does not flash before the first-launch screen.
   const [showPermissionsIntro, setShowPermissionsIntro] = useState<boolean | null>(null);
   // Hidden until the settings are read, so a closed hint never flashes on start.
   const [showTapHint, setShowTapHint] = useState(false);
+  // Height of the action panel chosen with its handle; null uses the default.
+  const [actionPanelHeight, setActionPanelHeight] = useState<number | null>(null);
   // Id of the document whose recovery copy was written in this session (the app went to the background).
   const sessionRecoveryRef = useRef<string | null>(null);
   // Changes the user chose to discard; they stay in state until the next document opens and must not be recovered.
@@ -134,7 +140,14 @@ function NottingApp() {
 
   // Undo restores older data, so comparing references tells whether the current state is the saved one.
   const hasChanges = activeDocument !== null && activeDocument.data !== activeDocument.savedData;
-  const canSave = hasChanges || activeDocument?.source === 'recovery';
+  // The previous version is open while an unsaved copy from an earlier session waits in the library.
+  const hasPendingRecovery =
+	activeDocument !== null &&
+	activeDocument.source === 'original' &&
+	activeDocument.entry.recovery !== undefined &&
+	activeDocument.entry.recovery.createdAt !== keptRecoveryCreatedAt &&
+	!hasSessionRecovery;
+  const canSave = hasChanges || activeDocument?.source === 'recovery' || hasPendingRecovery;
 
   /**
    * Runs a task while the screen is blocked. The task decides when to show a progress message.
@@ -159,11 +172,24 @@ function NottingApp() {
 	setDocuments(await listLibraryDocuments());
   };
 
+  /**
+   * Reloads the list and the entry of the open document after its recovery copy changed outside a task.
+   */
+  const refreshAfterRecoveryChange = async (documentId: string) => {
+	const list = await listLibraryDocuments();
+	setDocuments(list);
+	const fresh = list.find((document) => document.id === documentId);
+	if (fresh) {
+	  updateOpenEntry(fresh);
+	}
+  };
+
   useEffect(() => {
 	readSettings()
 	  .then((settings) => {
 		setShowPermissionsIntro(!settings.hasSeenPermissionsIntro);
 		setShowTapHint(!settings.hasDismissedTapHint);
+		setActionPanelHeight(settings.actionPanelHeight);
 	  })
 	  .catch((error: unknown) => {
 		console.warn('Could not read the settings.', error);
@@ -186,6 +212,13 @@ function NottingApp() {
 	setShowTapHint(false);
 	updateSettings({ hasDismissedTapHint: true }).catch((error: unknown) =>
 	  console.warn('Could not save the tap hint flag.', error),
+	);
+  };
+
+  const handleActionPanelHeightChange = (height: number) => {
+	setActionPanelHeight(height);
+	updateSettings({ actionPanelHeight: height }).catch((error: unknown) =>
+	  console.warn('Could not save the action panel height.', error),
 	);
   };
 
@@ -245,6 +278,7 @@ function NottingApp() {
   ) => {
 	const source = options.source ?? 'original';
 	clearSessionRecovery();
+	setKeptRecoveryCreatedAt(null);
 	discardedDataRef.current = null;
 	setActiveDocument({
 	  entry,
@@ -306,9 +340,13 @@ function NottingApp() {
 
   /**
    * Saves the open version over the stored document. Saving a recovery copy replaces the previous version, so it
-   * asks first. Returns the saved entry, or null when the user gives up.
+   * asks first. Returns the saved entry, or null when the user gives up. `discardRecovery` also deletes an unsaved
+   * copy left by an earlier session.
    */
-  const saveActiveDocument = async (showProgress?: ShowProgress): Promise<LibraryDocument | null> => {
+  const saveActiveDocument = async (
+	showProgress?: ShowProgress,
+	options: { discardRecovery?: boolean } = {},
+  ): Promise<LibraryDocument | null> => {
 	if (!activeDocument) {
 	  return null;
 	}
@@ -318,7 +356,7 @@ function NottingApp() {
 	}
 	showProgress?.('Salvando…');
 	let saved = await saveLibraryDocument(entry, data);
-	if (source === 'recovery' || sessionRecoveryRef.current === entry.id) {
+	if (source === 'recovery' || sessionRecoveryRef.current === entry.id || options.discardRecovery === true) {
 	  saved = (await discardRecoveryCopy(saved)) ?? saved;
 	}
 	clearSessionRecovery();
@@ -384,26 +422,43 @@ function NottingApp() {
 	  showDocument(entry, picked.data, preview, { refreshThumbnail: true });
 	});
 
-  const openVersion = (entry: LibraryDocument, source: DocumentSource) =>
-	runTask('Não foi possível abrir o documento', async (showProgress) => {
-	  if (activeDocument?.entry.id === entry.id && activeDocument.source === source) {
-		setIsLibraryVisible(false);
-		return;
-	  }
-	  if (!(await resolveUnsavedChanges(showProgress))) {
-		return;
-	  }
-	  showProgress('Abrindo documento…');
-	  const current = (await listLibraryDocuments()).find((document) => document.id === entry.id);
-	  if (!current) {
-		throw new Error(`"${entry.name}" is no longer in the document library.`);
-	  }
-	  const data = source === 'recovery' ? await readRecoveryCopy(current) : await readLibraryDocument(current);
-	  showDocument(current, data, await createPreviewBase64(data), { source });
-	  await refreshDocuments();
-	});
+  const openVersionInTask = async (entry: LibraryDocument, source: DocumentSource, showProgress: ShowProgress) => {
+	const isOpen = activeDocument?.entry.id === entry.id;
+	// The copy written in this session holds the edits that are already on the screen.
+	const isOwnSessionCopy = isOpen && source === 'recovery' && sessionRecoveryRef.current === entry.id;
+	if ((isOpen && activeDocument?.source === source) || isOwnSessionCopy) {
+	  setIsLibraryVisible(false);
+	  return;
+	}
+	if (!(await resolveUnsavedChanges(showProgress))) {
+	  return;
+	}
+	showProgress('Abrindo documento…');
+	const current = (await listLibraryDocuments()).find((document) => document.id === entry.id);
+	if (!current) {
+	  throw new Error(`"${entry.name}" is no longer in the document library.`);
+	}
+	const data = source === 'recovery' ? await readRecoveryCopy(current) : await readLibraryDocument(current);
+	showDocument(current, data, await createPreviewBase64(data), { source });
+	await refreshDocuments();
+  };
 
-  const handleOpenDocument = (entry: LibraryDocument) => openVersion(entry, 'original');
+  const openVersion = (entry: LibraryDocument, source: DocumentSource) =>
+	runTask('Não foi possível abrir o documento', (showProgress) => openVersionInTask(entry, source, showProgress));
+
+  // A document with an unsaved copy has two versions, so the user picks one instead of silently getting the old one.
+  const handleOpenDocument = (entry: LibraryDocument) =>
+	runTask('Não foi possível abrir o documento', async (showProgress) => {
+	  let source: DocumentSource = 'original';
+	  if (entry.recovery && activeDocument?.entry.id !== entry.id) {
+		const choice = await askWhichVersion(entry.name, entry.recovery.createdAt, entry.updatedAt);
+		if (choice === 'cancel') {
+		  return;
+		}
+		source = choice;
+	  }
+	  await openVersionInTask(entry, source, showProgress);
+	});
 
   const handleOpenRecovery = (entry: LibraryDocument) => openVersion(entry, 'recovery');
 
@@ -413,7 +468,10 @@ function NottingApp() {
 		return;
 	  }
 	  showProgress('Descartando cópia…');
-	  await discardRecoveryCopy(entry);
+	  const updated = await discardRecoveryCopy(entry);
+	  if (updated) {
+		updateOpenEntry(updated);
+	  }
 	  await refreshDocuments();
 	});
 
@@ -532,7 +590,28 @@ function NottingApp() {
 
   const handleSave = () =>
 	runTask('Não foi possível salvar o documento', async (showProgress) => {
-	  await saveActiveDocument(showProgress);
+	  const recovery = activeDocument?.entry.recovery;
+	  if (!activeDocument || !hasPendingRecovery || !recovery) {
+		await saveActiveDocument(showProgress);
+		return;
+	  }
+	  const { entry } = activeDocument;
+	  const choice = await askPendingRecoveryOnSave(entry.name, recovery.createdAt, hasChanges);
+	  if (choice === 'openCopy') {
+		await openVersionInTask(entry, 'recovery', showProgress);
+	  } else if (choice === 'discardCopy') {
+		showProgress('Descartando cópia…');
+		const updated = await discardRecoveryCopy(entry);
+		if (updated) {
+		  updateOpenEntry(updated);
+		}
+		await refreshDocuments();
+	  } else if (choice === 'saveAndDiscard' || choice === 'saveAndKeep') {
+		const saved = await saveActiveDocument(showProgress, { discardRecovery: choice === 'saveAndDiscard' });
+		if (saved && choice === 'saveAndKeep') {
+		  setKeptRecoveryCreatedAt(recovery.createdAt);
+		}
+	  }
 	});
 
   const handleSaveAs = () => {
@@ -682,7 +761,10 @@ function NottingApp() {
 	} else {
 	  task = cleanUpSessionRecovery(current);
 	}
-	task.catch((error: unknown) => console.warn('Could not update the recovery copy.', error));
+	// The process often survives in the background, so the list and the open entry must show the new copy state.
+	task
+	  .then(() => refreshAfterRecoveryChange(current.entry.id))
+	  .catch((error: unknown) => console.warn('Could not update the recovery copy.', error));
   };
 
   useEffect(() => {
@@ -770,6 +852,8 @@ function NottingApp() {
 			onEditImage={handleEditImage}
 			onDelete={handleDeleteBlock}
 			onCancel={handleCancelSelection}
+			height={actionPanelHeight}
+			onHeightChange={handleActionPanelHeightChange}
 		  />
 		  <DocumentLibraryModal
 			visible={isLibraryVisible}
