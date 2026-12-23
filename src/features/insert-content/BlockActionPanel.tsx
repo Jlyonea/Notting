@@ -164,7 +164,7 @@ export function BlockActionPanel({
   // Height while the handle is being dragged; null shows the saved height.
   const [dragHeight, setDragHeight] = useState<number | null>(null);
   const maxPanelHeight = getMaxPanelHeight(windowHeight, keyboardHeight);
-  const panelHeight = clampPanelHeight(dragHeight ?? height ?? DEFAULT_PANEL_HEIGHT, maxPanelHeight);
+  const panelHeight = clampPanelHeight(dragHeight ?? height ?? maxPanelHeight, maxPanelHeight);
   // The responder is created once; it reads the latest values from here.
   const resizeRef = useRef({ maxPanelHeight, renderedHeight: 0, startHeight: 0, currentHeight: 0, onHeightChange });
   resizeRef.current.maxPanelHeight = maxPanelHeight;

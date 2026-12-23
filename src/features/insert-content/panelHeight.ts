@@ -1,9 +1,9 @@
-/** Height of the scrollable part of the action panel until the user drags it. */
+/** Fallback height for invalid stored or measured panel sizes. */
 export const DEFAULT_PANEL_HEIGHT = 340;
 /** Enough for the selected text line and the first tools; the rest scrolls. */
 export const MIN_PANEL_HEIGHT = 120;
-/** Part of the free space (screen minus keyboard) the panel can take, so the document stays in view. */
-export const MAX_PANEL_HEIGHT_RATIO = 0.75;
+/** The panel can use all free space above the keyboard by default. */
+export const MAX_PANEL_HEIGHT_RATIO = 1;
 /** Change applied by the screen reader increment and decrement actions. */
 export const PANEL_HEIGHT_STEP = 40;
 

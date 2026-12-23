@@ -36,8 +36,9 @@ at the chosen point and save it back as `.docx` (opens in Word), without needing
   when switching documents). Tapping a picture of the document opens it in edit mode with the same image tools,
   starting from its current size and position (the picture is copied to the cache for the preview). A handle at the
   top of the panel resizes it: drag up to make it taller, down to make it shorter (`panelHeight.ts`: from 120 px up to
-  75% of the space above the keyboard, 340 px by default; the chosen height is saved in the settings). The status
-  messages hide while the keyboard is open. Text beside the image is one paragraph with a floating image (`wp:anchor`, square
+  100% of the space above the keyboard; it starts at the maximum available height unless a custom height was saved).
+  The chosen height is saved in the settings. Status messages hide while the keyboard is open. Text beside the image is
+  one paragraph with a floating image (`wp:anchor`, square
   wrapping, left or right) and a final break with `w:clear="all"`, so the next blocks start below the image; editing
   that paragraph keeps the image and the break. The "tap an empty line" hint and the status messages under the
   toolbar close with ✕ or a swipe to the right (the hint stays closed; a status comes back when its text changes).

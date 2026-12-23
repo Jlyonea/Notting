@@ -7,12 +7,12 @@ import {
 } from './panelHeight';
 
 describe('panelHeight', () => {
-  it('should allow up to 75% of the screen when the keyboard is closed', () => {
-	expect(getMaxPanelHeight(800, 0)).toBe(600);
+  it('should allow the full screen height when the keyboard is closed', () => {
+	expect(getMaxPanelHeight(800, 0)).toBe(800);
   });
 
-  it('should allow up to 75% of the space above the keyboard when it is open', () => {
-	expect(getMaxPanelHeight(800, 400)).toBe(300);
+  it('should allow the full space above the keyboard when it is open', () => {
+	expect(getMaxPanelHeight(800, 400)).toBe(400);
   });
 
   it('should never allow less than the minimum height', () => {
